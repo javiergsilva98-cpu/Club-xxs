@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { roleLabel } from "@/lib/demo-role";
 import { ProfileForm } from "./profile-form";
 import { PinForm } from "@/components/pin-form";
+import { ChangePasswordForm } from "@/app/cambiar-password/change-password-form";
 
 export default async function PerfilPage() {
   const supabase = await createClient();
@@ -39,7 +40,7 @@ export default async function PerfilPage() {
     <div>
       <div className="mb-5">
         <h1 className="text-xl font-extrabold tracking-tight text-foreground">Mi perfil</h1>
-        <p className="text-sm text-muted">Tu nombre, tu foto y tu PIN de la tablet</p>
+        <p className="text-sm text-muted">Tu nombre, tu foto, tu PIN de la tablet y tu contraseña</p>
       </div>
 
       <ProfileForm
@@ -66,6 +67,12 @@ export default async function PerfilPage() {
           <PinForm memberId={profile.member_id} hasPin={hasPin} />
         </div>
       )}
+
+      <div className="mt-4 rounded-[18px] border border-border bg-card p-4">
+        <h2 className="mb-1 text-sm font-bold text-foreground">Cambiar contraseña</h2>
+        <p className="mb-3 text-xs text-muted">La que usas para entrar en la app desde el móvil o el ordenador.</p>
+        <ChangePasswordForm stayOnPage submitLabel="Cambiar contraseña" />
+      </div>
 
       {!member && (
         <p className="mt-3 text-xs text-muted">

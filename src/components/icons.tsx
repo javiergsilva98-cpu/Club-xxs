@@ -216,3 +216,12 @@ export function LockIcon({ className }: IconProps) {
     </svg>
   );
 }
+
+export function UserIcon({ className }: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill={base} stroke="currentColor" strokeWidth={1.8} className={className}>
+      <circle cx="12" cy="8" r="3.5" />
+      <path strokeLinecap="round" d="M5 20a7 7 0 0 1 14 0" />
+    </svg>
+  );
+}

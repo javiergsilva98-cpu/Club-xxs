@@ -50,17 +50,20 @@ export const NAV_BY_ROLE: Record<ClubRole, NavItem[]> = {
     { href: "/tesoreria", label: "Tesorería" },
     { href: "/inventario", label: "Inventario" },
     { href: "/incidencias", label: "Incidencias" },
+    { href: "/perfil", label: "Mi perfil" },
   ],
   bodeguero: [
     { href: "/consumos", label: "Consumiciones" },
     { href: "/tesoreria", label: "Mi cuenta" },
     { href: "/inventario", label: "Inventario" },
     { href: "/incidencias", label: "Incidencias" },
+    { href: "/perfil", label: "Mi perfil" },
   ],
   socio: [
     { href: "/consumos", label: "Consumiciones" },
     { href: "/tesoreria", label: "Mi cuenta" },
     { href: "/incidencias", label: "Incidencias" },
+    { href: "/perfil", label: "Mi perfil" },
   ],
 };
 
