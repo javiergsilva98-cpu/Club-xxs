@@ -23,6 +23,7 @@ export type BankRow = {
   date: string; // yyyy-mm-dd
   amount: number;
   concept: string;
+  balance: number | null; // columna "Saldo" del banco, si la hay
 };
 
 // ---------------------------------------------------------------------
@@ -127,7 +128,7 @@ export function detectSource(headers: string[]): "tpv" | "banco" | "otro" {
   return "otro";
 }
 
-export type ColumnGuess = { date: number; amount: number; concept: number[] };
+export type ColumnGuess = { date: number; amount: number; concept: number[]; balance?: number };
 
 export function guessColumns(headers: string[]): ColumnGuess {
   const norm = headers.map((h) =>
@@ -141,10 +142,11 @@ export function guessColumns(headers: string[]): ColumnGuess {
   if (date === -1) date = find(/date|f\.?\s*valor|dia/);
   let amount = find(/importe|amount|cantidad/);
   if (amount === -1) amount = find(/total|euros|eur/);
+  const balance = find(/^saldo/);
   const concept = norm
     .map((h, i) => (/concepto|descripcion|detalle|movimiento|mas datos|comercio|observ|ordenante|beneficiario|tipo operacion|tarjeta|estado/.test(h) ? i : -1))
-    .filter((i) => i >= 0 && i !== date && i !== amount);
-  return { date, amount, concept };
+    .filter((i) => i >= 0 && i !== date && i !== amount && i !== balance);
+  return { date, amount, concept, balance };
 }
 
 // ---------------------------------------------------------------------
@@ -237,6 +239,7 @@ export function rowsToBankRows(
         .map((c) => r[c] ?? "")
         .filter(Boolean)
         .join(" · "),
+      balance: cols.balance !== undefined && cols.balance >= 0 ? parseAmount(r[cols.balance] ?? "") : null,
     });
   }
   return { rows: out, skipped };
@@ -396,8 +399,13 @@ export function cancelReversals(rows: BankRow[], maxDays = 7): { kept: BankRow[]
 // el extracto, para no proponer dos veces el mismo apunte del banco si
 // se vuelve a subir el fichero (sobre todo cuando una cuota anual se
 // reparte en varios movimientos mensuales y ya no casa por importe).
+// Incluye el saldo tras el apunte cuando el extracto lo trae: así dos
+// apuntes idénticos del mismo día (mismo importe y concepto) siguen
+// teniendo referencias distintas, y el mismo apunte en dos ficheros que
+// se solapan en fechas tiene siempre la misma.
 export function bankRef(r: BankRow): string {
-  return `[banco ${r.date} ${r.amount.toFixed(2)} ${r.concept}]`;
+  const saldo = r.balance !== null && r.balance !== undefined ? ` s${r.balance.toFixed(2)}` : "";
+  return `[banco ${r.date} ${r.amount.toFixed(2)} ${r.concept}${saldo}]`;
 }
 
 // Socio cuyo nombre comparte más palabras con el concepto del banco
@@ -419,4 +427,24 @@ export function suggestMember<T extends { id: string; full_name: string }>(conce
     }
   }
   return bestScore >= 2 && !tie ? best : null;
+}
+
+// ---------------------------------------------------------------------
+// Cierre de mes
+// ---------------------------------------------------------------------
+
+// Saldo del banco al final del mes según la columna "Saldo" del
+// extracto: el del último apunte del mes. Los bancos listan del más
+// nuevo al más antiguo (o al revés); dentro del mismo día se usa el
+// orden del fichero para saber cuál fue el último.
+export function monthEndBalance(rows: BankRow[], month: string): number | null {
+  const inMonth = rows.filter((r) => r.date.startsWith(month) && r.balance !== null);
+  if (inMonth.length === 0) return null;
+  const descending = rows.length > 1 && rows[0].date >= rows[rows.length - 1].date;
+  const maxDate = inMonth.reduce((m, r) => (r.date > m ? r.date : m), inMonth[0].date);
+  const lastDay = inMonth.filter((r) => r.date === maxDate);
+  const last = descending
+    ? lastDay.reduce((a, b) => (a.index < b.index ? a : b))
+    : lastDay.reduce((a, b) => (a.index > b.index ? a : b));
+  return last.balance;
 }

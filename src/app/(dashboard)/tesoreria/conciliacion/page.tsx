@@ -2,7 +2,17 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { assertCanExport } from "@/lib/export-auth";
 import type { AppPayment } from "@/lib/reconciliation";
-import { ReconciliationTool, type OpenPending } from "./reconciliation-tool";
+import { ReconciliationTool, type OpenPending, type Closing } from "./reconciliation-tool";
+
+const INCOME_TYPES = ["cuota", "ingreso"];
+const TYPE_LABELS: Record<string, string> = {
+  cuota: "Cuota",
+  ingreso: "Ingreso",
+  compra_ordinaria: "Compra",
+  compra_evento: "Compra evento",
+  compra_grande: "Compra grande",
+  urgencia: "Urgencia",
+};
 
 // Pantalla de conciliación: cruza los cobros registrados en la app
 // (cuotas e ingresos) con el extracto del banco/datáfono que suba
@@ -17,13 +27,16 @@ export default async function ConciliacionPage() {
   const supabase = await createClient();
   // select("*") para no romper si aún no se ha aplicado la migración
   // 0035 (columna payment_method): en ese caso llega sin forma de pago.
-  const [{ data }, { data: membersData }] = await Promise.all([
+  // Todo el libro: ingresos en positivo y gastos en negativo, para casar
+  // también los cargos del banco con las compras.
+  const [{ data }, { data: membersData }, { data: closingsData }, { data: balanceData }] = await Promise.all([
     supabase
       .from("treasury_movements")
       .select("*, members(full_name)")
-      .in("movement_type", ["cuota", "ingreso"])
       .order("movement_date", { ascending: true }),
     supabase.from("members").select("id, full_name").order("full_name"),
+    supabase.from("treasury_closings").select("month, app_net, bank_net, bank_balance, note, closed_at").order("month"),
+    supabase.rpc("club_balance"),
   ]);
   // Plazos pendientes (alta fraccionada) para casarlos con las
   // transferencias. Si la migración 0036 no está aplicada, lista vacía.
@@ -43,15 +56,18 @@ export default async function ConciliacionPage() {
       payment_method?: string | null;
       members: { full_name: string } | null;
     }>
-  ).map((m) => ({
-    id: m.id,
-    date: m.movement_date,
-    amount: Number(m.amount),
-    label: [m.movement_type === "cuota" ? "Cuota" : "Ingreso", m.members?.full_name, m.description]
-      .filter(Boolean)
-      .join(" · "),
-    method: m.payment_method ?? null,
-  }));
+  ).map((m) => {
+    const income = INCOME_TYPES.includes(m.movement_type);
+    return {
+      id: m.id,
+      date: m.movement_date,
+      amount: income ? Number(m.amount) : -Number(m.amount),
+      label: [TYPE_LABELS[m.movement_type] ?? m.movement_type, m.members?.full_name, m.description]
+        .filter(Boolean)
+        .join(" · "),
+      method: m.payment_method ?? null,
+    };
+  });
 
   // Apuntes del banco que ya se registraron desde esta pantalla (llevan
   // la referencia "[banco …]" en la descripción): no se vuelven a proponer.
@@ -70,9 +86,10 @@ export default async function ConciliacionPage() {
         </Link>
       </div>
       <p className="mb-5 text-sm text-muted">
-        Sube el extracto del banco o el listado de operaciones del datáfono en CSV y la app lo cruza con
-        los cobros registrados (cuotas e ingresos). El fichero no se guarda: todo se calcula en tu
-        navegador.
+        Sube el extracto del banco o el listado de operaciones del datáfono (.xls o CSV) y la app lo
+        cruza con el libro de Tesorería: cobros y también gastos. El fichero no se guarda; solo se
+        apunta lo que confirmes. Subir dos veces el mismo fichero, o dos que se solapen en fechas, no
+        duplica nada.
       </p>
       <ReconciliationTool
         payments={payments}
@@ -80,6 +97,8 @@ export default async function ConciliacionPage() {
         members={(membersData ?? []) as { id: string; full_name: string }[]}
         importedRefs={importedRefs}
         pendingPayments={(pendingData ?? []) as OpenPending[]}
+        closings={(closingsData ?? []) as Closing[]}
+        appBalance={Number(balanceData ?? 0)}
       />
     </div>
   );
