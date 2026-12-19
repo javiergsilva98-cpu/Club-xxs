@@ -69,6 +69,10 @@ export function ReconciliationTool({
 }) {
   const [ignoreReversals, setIgnoreReversals] = useState(true);
   const [source, setSource] = useState<"tpv" | "banco" | "otro">("otro");
+  // Qué se va a subir: se elige antes del fichero y deja todo
+  // preconfigurado con el formato de CaixaBank o de Comercia (TPV).
+  const [kind, setKind] = useState<"banco" | "tpv" | null>(null);
+  const [mismatch, setMismatch] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [rawRows, setRawRows] = useState<string[][]>([]);
   const [headerRow, setHeaderRow] = useState(0);
@@ -117,10 +121,26 @@ export function ReconciliationTool({
     setCols(guessColumns(rows[h] ?? []));
     setFrom("");
     setTo("");
-    const kind = detectSource(rows[h] ?? []);
-    setSource(kind);
-    if (kind === "tpv") presetTpv();
-    else if (kind === "banco") presetTransferencias();
+    const detected = detectSource(rows[h] ?? []);
+    const chosen = kind ?? (detected === "otro" ? "banco" : detected);
+    setSource(chosen);
+    if (chosen === "tpv") presetTpv();
+    else presetTransferencias();
+    setMismatch(
+      detected !== "otro" && detected !== chosen
+        ? detected === "tpv"
+          ? "Este fichero parece el listado del datáfono, no el del banco. Revisa que hayas elegido bien arriba."
+          : "Este fichero parece el extracto del banco, no el del datáfono. Revisa que hayas elegido bien arriba."
+        : null,
+    );
+  }
+
+  function chooseKind(k: "banco" | "tpv") {
+    setKind(k);
+    setFileName(null);
+    setRawRows([]);
+    setFileError(null);
+    setMismatch(null);
   }
 
   const headers = rawRows[headerRow] ?? [];
@@ -264,20 +284,43 @@ export function ReconciliationTool({
   return (
     <div className="flex flex-col gap-5">
       <section className="rounded-[18px] border border-border bg-card p-4">
-        <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">1. Fichero del banco o datáfono</p>
-        <input
-          type="file"
-          accept=".xls,.csv,.txt,text/csv,application/vnd.ms-excel"
-          onChange={(e) => onFile(e.target.files?.[0])}
-          className="block w-full text-sm text-foreground file:mr-3 file:rounded-xl file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent-foreground"
-        />
-        <p className="mt-2 text-xs text-muted">
-          Vale la descarga de movimientos del banco tal cual (.xls) o un CSV.
-        </p>
+        <p className="mb-3 text-xs font-bold uppercase tracking-wide text-muted">¿Qué vas a subir?</p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {(
+            [
+              ["banco", "Transferencias (banco)", "Descarga de movimientos de CaixaBank (.xls): altas, cuotas y gastos."],
+              ["tpv", "Datáfono (TPV)", "Listado de operaciones de Comercia (.xls): cobros con tarjeta uno a uno."],
+            ] as const
+          ).map(([k, title, desc]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => chooseKind(k)}
+              className={`rounded-[18px] border-2 p-4 text-left transition-colors ${
+                kind === k ? "border-accent bg-accent-soft" : "border-border hover:border-accent"
+              }`}
+            >
+              <span className="block text-base font-bold text-foreground">{title}</span>
+              <span className="mt-1 block text-xs text-muted">{desc}</span>
+            </button>
+          ))}
+        </div>
+        {kind && (
+          <div className="mt-4">
+            <input
+              key={kind}
+              type="file"
+              accept=".xls,.csv,.txt,text/csv,application/vnd.ms-excel"
+              onChange={(e) => onFile(e.target.files?.[0])}
+              className="block w-full text-sm text-foreground file:mr-3 file:rounded-xl file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent-foreground"
+            />
+            <p className="mt-2 text-xs text-muted">Sube el fichero tal cual lo descargas (.xls) o un CSV.</p>
+          </div>
+        )}
         {fileError && <p className="mt-2 text-sm text-warning">{fileError}</p>}
+        {mismatch && <p className="mt-2 text-sm text-warning">{mismatch}</p>}
         {fileName && (
           <p className="mt-2 text-xs text-muted">
-            {source === "tpv" ? "Listado de operaciones del datáfono. " : source === "banco" ? "Movimientos de la cuenta del banco. " : ""}
             {fileName}: {parsed.rows.length} movimientos leídos
             {parsed.skipped > 0 && `, ${parsed.skipped} filas ignoradas (sin fecha o importe válidos)`}.
           </p>
@@ -285,8 +328,14 @@ export function ReconciliationTool({
       </section>
 
       {hasFile && (
+        <details open={!columnsReady || undefined} className="rounded-[18px] border border-border bg-card p-4">
+          <summary className="cursor-pointer text-xs font-bold uppercase tracking-wide text-muted">
+            Opciones avanzadas (columnas, fechas y filtros)
+          </summary>
+          <div className="mt-4 flex flex-col gap-5">
+      {hasFile && (
         <section className="rounded-[18px] border border-border bg-card p-4">
-          <p className="mb-3 text-xs font-bold uppercase tracking-wide text-muted">2. Columnas (revisa que sean correctas)</p>
+          <p className="mb-3 text-xs font-bold uppercase tracking-wide text-muted">Columnas</p>
           <div className="flex flex-wrap gap-3">
             <label className="text-xs text-muted">
               Fila de cabecera
@@ -354,7 +403,7 @@ export function ReconciliationTool({
 
       {hasFile && columnsReady && (
         <section className="rounded-[18px] border border-border bg-card p-4">
-          <p className="mb-3 text-xs font-bold uppercase tracking-wide text-muted">3. Qué comparar</p>
+          <p className="mb-3 text-xs font-bold uppercase tracking-wide text-muted">Qué comparar</p>
           <div className="mb-3 flex flex-wrap gap-2">
             <button type="button" onClick={presetTransferencias} className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-accent hover:text-accent">
               Altas y cuotas (transferencias)
@@ -445,6 +494,9 @@ export function ReconciliationTool({
             </p>
           )}
         </section>
+      )}
+          </div>
+        </details>
       )}
 
       {hasFile && columnsReady && (
@@ -684,7 +736,7 @@ function BankImport({ rows, members, pending }: { rows: BankRow[]; members: Memb
       <p className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">Registrar en la app</p>
       <p className="mb-3 text-xs text-muted">
         Revisa cada línea y pulsa el botón para apuntarlas en Tesorería. Los cargos se apuntan como gasto. Una cuota de varios meses se reparte en
-        una cuota por mes. Un alta se guarda como ingreso del club (no da saldo para consumiciones).
+        una cuota por mes. Un alta se guarda como «Alta» en la cuenta de la asociación (no da saldo para consumiciones).
       </p>
       <label className="mb-3 block text-xs text-muted">
         Cuota mensual (€)

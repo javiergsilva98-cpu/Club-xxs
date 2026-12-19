@@ -6,9 +6,9 @@ import { ExportLink } from "@/components/export-link";
 import { MovementForm } from "./movement-form";
 import { ClubSettingsForm } from "./club-settings-form";
 import { PendingPaymentsAdmin, type PendingPayment } from "./pending-payments";
+import { INCOME_TYPES as INGRESO_TYPES, TYPE_LABELS, ACCOUNT_LABELS, type Account } from "@/lib/treasury";
 import { MONEY_EDIT_ROLES as TREASURY_MANAGE_ROLES, MONEY_VIEW_ROLES } from "@/lib/permissions";
 
-const INGRESO_TYPES = ["cuota", "ingreso"];
 
 type Movement = {
   id: string;
@@ -18,6 +18,7 @@ type Movement = {
   description: string | null;
   member_id: string | null;
   event_id: string | null;
+  account?: Account | null;
 };
 type Consumption = { id: string; member_id: string; quantity: number; unit_price: number; consumed_at: string; menu_items: { name: string } | null };
 type Member = { id: string; full_name: string };
@@ -52,7 +53,7 @@ export default async function TesoreriaPage({
     await Promise.all([
       supabase
         .from("treasury_movements")
-        .select("id, movement_type, amount, movement_date, description, member_id, event_id")
+        .select("*")
         .order("movement_date", { ascending: false }),
       supabase.from("consumptions").select("id, member_id, quantity, unit_price, consumed_at, menu_items(name)"),
       supabase.from("members").select("id, full_name").eq("status", "activo").order("full_name"),
@@ -79,15 +80,30 @@ export default async function TesoreriaPage({
   const sum = (predicate: (m: Movement) => boolean) =>
     movements.filter(predicate).reduce((acc, m) => acc + m.amount, 0);
 
-  const breakdown = {
+  // Dos cuentas (migración 0040): asociación (altas y cuotas) y bodega
+  // (consumiciones, invitados, compras). Si la migración no está aplicada
+  // los movimientos llegan sin "account" y se usa la cuenta por tipo.
+  const accountOf = (m: Movement): Account =>
+    m.account ?? (["cuota", "alta", "compra_grande", "urgencia"].includes(m.movement_type) ? "asociacion" : "bodega");
+  const isExpense = (m: Movement) => !INGRESO_TYPES.includes(m.movement_type) && m.movement_type !== "traspaso";
+  const traspasos = sum((m) => m.movement_type === "traspaso");
+  const asociacion = {
+    altas: sum((m) => m.movement_type === "alta"),
     cuotas: sum((m) => m.movement_type === "cuota"),
-    ingresosEventos: sum((m) => m.movement_type === "ingreso" && m.event_id !== null),
-    otrosIngresos: sum((m) => m.movement_type === "ingreso" && m.event_id === null),
-    comprasOrdinarias: sum((m) => m.movement_type === "compra_ordinaria"),
-    comprasEvento: sum((m) => m.movement_type === "compra_evento"),
-    comprasGrandes: sum((m) => m.movement_type === "compra_grande"),
-    urgencias: sum((m) => m.movement_type === "urgencia"),
+    otrosIngresos: sum((m) => m.movement_type === "ingreso" && accountOf(m) === "asociacion"),
+    gastos: sum((m) => isExpense(m) && accountOf(m) === "asociacion"),
   };
+  const asociacionSaldo =
+    asociacion.altas + asociacion.cuotas + asociacion.otrosIngresos - asociacion.gastos - traspasos;
+  const bodega = {
+    ingresos: sum((m) => m.movement_type === "ingreso" && accountOf(m) === "bodega"),
+    compras: sum((m) => ["compra_ordinaria", "compra_evento"].includes(m.movement_type) && accountOf(m) === "bodega"),
+    otrosGastos: sum(
+      (m) => ["compra_grande", "urgencia"].includes(m.movement_type) && accountOf(m) === "bodega",
+    ),
+  };
+  const bodegaMargen = bodega.ingresos - bodega.compras - bodega.otrosGastos;
+  const bodegaSaldo = traspasos + bodegaMargen;
 
   // Igual que en la vista del propio socio: el saldo de consumiciones
   // solo cuenta ingresos explícitos de tipo "ingreso" (no la cuota, que
@@ -275,17 +291,39 @@ export default async function TesoreriaPage({
         </p>
       </div>
 
-      <p className="mb-2.5 mt-7 text-xs font-bold uppercase tracking-wide text-muted">
-        Cuota fija vs. cargos de evento
-      </p>
-      <div className="mb-7 grid grid-cols-2 gap-2.5">
-        <BreakdownCard label="Cuotas" value={breakdown.cuotas} />
-        <BreakdownCard label="Ingresos de eventos" value={breakdown.ingresosEventos} />
-        <BreakdownCard label="Otros ingresos" value={breakdown.otrosIngresos} />
-        <BreakdownCard label="Compras de evento" value={-breakdown.comprasEvento} />
-        <BreakdownCard label="Compras ordinarias" value={-breakdown.comprasOrdinarias} />
-        <BreakdownCard label="Compras grandes" value={-breakdown.comprasGrandes} />
-        <BreakdownCard label="Urgencias" value={-breakdown.urgencias} />
+      <div className="mb-7 mt-7 grid gap-2.5 md:grid-cols-2">
+        <div className="flex flex-col gap-2.5">
+          <p className="text-xs font-bold uppercase tracking-wide text-muted">
+            Cuenta de la asociación · {eur(asociacionSaldo)}
+          </p>
+          <BreakdownCard label="Altas" value={asociacion.altas} />
+          <BreakdownCard label="Cuotas de socio" value={asociacion.cuotas} />
+          <p className="px-1 text-xs text-muted">
+            {asociacion.otrosIngresos > 0 && <>Otros ingresos {eur(asociacion.otrosIngresos)} · </>}
+            Gastos {eur(-asociacion.gastos)} · Traspasado a la bodega {eur(-traspasos)}
+          </p>
+        </div>
+        <div className="flex flex-col gap-2.5">
+          <p className="text-xs font-bold uppercase tracking-wide text-muted">Cuenta de la bodega</p>
+          <div className="flex-1 rounded-[18px] border border-border bg-card p-4">
+            <p className="text-xs text-muted">Saldo de la bodega</p>
+            <p className="mt-1.5 text-2xl font-extrabold text-foreground">{eur(bodegaSaldo)}</p>
+            <dl className="mt-3 space-y-1.5 text-sm">
+              <AccountLine label="Hucha recibida de la asociación" value={traspasos} />
+              <AccountLine label="Ingresos (consumiciones, invitados, datáfono)" value={bodega.ingresos} />
+              <AccountLine label="Compras (inventario y eventos)" value={-bodega.compras} />
+              {bodega.otrosGastos > 0 && <AccountLine label="Otros gastos" value={-bodega.otrosGastos} />}
+            </dl>
+            <p
+              className={`mt-3 rounded-xl px-3 py-2 text-xs font-semibold ${
+                bodegaMargen >= 0 ? "bg-success-soft text-success" : "bg-warning-soft text-warning"
+              }`}
+            >
+              Margen propio (sin la hucha): {eur(bodegaMargen)}
+              {bodegaMargen >= 0 ? " · se financia sola" : " · está tirando de la hucha"}
+            </p>
+          </div>
+        </div>
       </div>
 
       <p className="mb-2.5 text-xs font-bold uppercase tracking-wide text-muted">Saldo por socio</p>
@@ -343,16 +381,18 @@ export default async function TesoreriaPage({
             </div>
             <div className="flex-1">
               <p className="text-sm font-semibold capitalize text-foreground">
-                {m.description ?? m.movement_type.replace("_", " ")}
+                {m.description ?? TYPE_LABELS[m.movement_type] ?? m.movement_type}
               </p>
-              <p className="text-xs text-muted">{formatDate(m.movement_date)}</p>
+              <p className="text-xs text-muted">
+                {formatDate(m.movement_date)} · {ACCOUNT_LABELS[accountOf(m)]}
+              </p>
             </div>
             <p
               className={`text-sm font-bold ${
                 INGRESO_TYPES.includes(m.movement_type) ? "text-success" : "text-foreground"
               }`}
             >
-              {INGRESO_TYPES.includes(m.movement_type) ? "+" : "-"}
+              {m.movement_type === "traspaso" ? "↔ " : INGRESO_TYPES.includes(m.movement_type) ? "+" : "-"}
               {eur(m.amount)}
             </p>
           </div>
@@ -408,6 +448,15 @@ function BreakdownCard({ label, value }: { label: string; value: number }) {
     <div className="rounded-[18px] border border-border bg-card p-3.5">
       <p className="text-xs text-muted">{label}</p>
       <p className={`mt-1 text-base font-bold ${value < 0 ? "text-warning" : "text-foreground"}`}>{eur(value)}</p>
+    </div>
+  );
+}
+
+function AccountLine({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <dt className="text-muted">{label}</dt>
+      <dd className={`font-semibold ${value < 0 ? "text-warning" : "text-foreground"}`}>{eur(value)}</dd>
     </div>
   );
 }

@@ -278,7 +278,7 @@ export default async function DashboardHome() {
         .limit(4),
     ]);
 
-    const ingresoTypes = ["cuota", "ingreso"];
+    const ingresoTypes = ["cuota", "alta", "ingreso"];
     heroLabel = "Socios activos";
     heroValue = String(members ?? 0);
     secondaryLabel = "Eventos sin cobrar del todo";

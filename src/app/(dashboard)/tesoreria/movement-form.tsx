@@ -2,10 +2,13 @@
 
 import { useRef, useState } from "react";
 import { createTreasuryMovement } from "./actions";
+import { ACCOUNT_LABELS, defaultAccount, type Account } from "@/lib/treasury";
 
 const MOVEMENT_TYPES = [
-  { value: "cuota", label: "Cuota" },
-  { value: "ingreso", label: "Ingreso" },
+  { value: "cuota", label: "Cuota de socio" },
+  { value: "alta", label: "Alta" },
+  { value: "ingreso", label: "Ingreso (consumiciones, invitados…)" },
+  { value: "traspaso", label: "Traspaso a bodega (hucha)" },
   { value: "compra_ordinaria", label: "Compra ordinaria" },
   { value: "compra_evento", label: "Compra de evento" },
   { value: "compra_grande", label: "Compra grande" },
@@ -24,6 +27,11 @@ const PAYMENT_METHODS = [
 
 export function MovementForm({ members }: { members: { id: string; full_name: string }[] }) {
   const [pending, setPending] = useState(false);
+  const [type, setType] = useState("cuota");
+  const [account, setAccount] = useState<Account>(defaultAccount("cuota"));
+  // Cuotas y altas son siempre de la asociación y el traspaso entra
+  // siempre en la bodega; en el resto se puede cambiar la cuenta.
+  const fixedAccount = ["cuota", "alta", "traspaso"].includes(type);
   const [error, setError] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -41,18 +49,40 @@ export function MovementForm({ members }: { members: { id: string; full_name: st
           return;
         }
         formRef.current?.reset();
+        setType("cuota");
+        setAccount(defaultAccount("cuota"));
       }}
     >
       <div>
         <label className="mb-1 block text-xs text-muted">Tipo</label>
         <select
           name="movement_type"
-          defaultValue="cuota"
+          value={type}
+          onChange={(e) => {
+            setType(e.target.value);
+            setAccount(e.target.value === "traspaso" ? "bodega" : defaultAccount(e.target.value));
+          }}
           className="rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-accent"
         >
           {MOVEMENT_TYPES.map((t) => (
             <option key={t.value} value={t.value}>
               {t.label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label className="mb-1 block text-xs text-muted">Cuenta</label>
+        <select
+          name="account"
+          value={account}
+          disabled={fixedAccount}
+          onChange={(e) => setAccount(e.target.value as Account)}
+          className="rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-accent disabled:opacity-60"
+        >
+          {(Object.keys(ACCOUNT_LABELS) as Account[]).map((a) => (
+            <option key={a} value={a}>
+              {ACCOUNT_LABELS[a]}
             </option>
           ))}
         </select>

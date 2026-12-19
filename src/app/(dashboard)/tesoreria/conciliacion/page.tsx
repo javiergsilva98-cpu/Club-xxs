@@ -2,17 +2,9 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { assertCanExport } from "@/lib/export-auth";
 import type { AppPayment } from "@/lib/reconciliation";
+import { INCOME_TYPES, TYPE_LABELS } from "@/lib/treasury";
 import { ReconciliationTool, type OpenPending, type Closing } from "./reconciliation-tool";
 
-const INCOME_TYPES = ["cuota", "ingreso"];
-const TYPE_LABELS: Record<string, string> = {
-  cuota: "Cuota",
-  ingreso: "Ingreso",
-  compra_ordinaria: "Compra",
-  compra_evento: "Compra evento",
-  compra_grande: "Compra grande",
-  urgencia: "Urgencia",
-};
 
 // Pantalla de conciliación: cruza los cobros registrados en la app
 // (cuotas e ingresos) con el extracto del banco/datáfono que suba
@@ -56,7 +48,10 @@ export default async function ConciliacionPage() {
       payment_method?: string | null;
       members: { full_name: string } | null;
     }>
-  ).map((m) => {
+  )
+    // El traspaso a la bodega es interno: no pasa por el banco.
+    .filter((m) => m.movement_type !== "traspaso")
+    .map((m) => {
     const income = INCOME_TYPES.includes(m.movement_type);
     return {
       id: m.id,
@@ -75,7 +70,9 @@ export default async function ConciliacionPage() {
     .map((m) => (m as { description: string | null }).description ?? "")
     .flatMap((d) => d.match(/\[banco [^\]]*\]/g) ?? []);
 
-  const hasMethodColumn = (data ?? []).some((m) => "payment_method" in (m as object));
+  // Migración 0035 aplicada: la columna existe. Si aún no hay movimientos
+  // no se puede comprobar con los datos, así que se da por buena.
+  const hasMethodColumn = (data ?? []).length === 0 || (data ?? []).some((m) => "payment_method" in (m as object));
 
   return (
     <div>
