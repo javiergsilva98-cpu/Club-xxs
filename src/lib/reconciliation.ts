@@ -115,6 +115,18 @@ export function guessHeaderRow(rows: string[][]): number {
   return idx === -1 ? 0 : idx;
 }
 
+// Qué descarga es, por sus cabeceras:
+// - "tpv": listado de operaciones del datáfono (una fila por cobro, con
+//   hora, tipo Venta/Devolución y los 4 últimos dígitos de la tarjeta).
+// - "banco": movimientos de la cuenta (el datáfono aparece como un
+//   abono diario y las transferencias traen el nombre de quien paga).
+export function detectSource(headers: string[]): "tpv" | "banco" | "otro" {
+  const h = headers.join(" ").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (/tarjeta/.test(h) && /tipo operacion|terminal/.test(h)) return "tpv";
+  if (/saldo|mas datos|fecha valor/.test(h)) return "banco";
+  return "otro";
+}
+
 export type ColumnGuess = { date: number; amount: number; concept: number[] };
 
 export function guessColumns(headers: string[]): ColumnGuess {
@@ -130,7 +142,7 @@ export function guessColumns(headers: string[]): ColumnGuess {
   let amount = find(/importe|amount|cantidad/);
   if (amount === -1) amount = find(/total|euros|eur/);
   const concept = norm
-    .map((h, i) => (/concepto|descripcion|detalle|movimiento|mas datos|comercio|observ|ordenante|beneficiario/.test(h) ? i : -1))
+    .map((h, i) => (/concepto|descripcion|detalle|movimiento|mas datos|comercio|observ|ordenante|beneficiario|tipo operacion|tarjeta|estado/.test(h) ? i : -1))
     .filter((i) => i >= 0 && i !== date && i !== amount);
   return { date, amount, concept };
 }
@@ -351,7 +363,12 @@ export function dailyTotals(app: AppPayment[], bank: BankRow[], bankOffsetDays: 
 // concepto base (p. ej. una prueba del datáfono de 1,20 € y su
 // devolución) separadas como mucho `maxDays` días.
 export function cancelReversals(rows: BankRow[], maxDays = 7): { kept: BankRow[]; cancelled: BankRow[] } {
-  const base = (r: BankRow) => r.concept.replace(/\s+\d{4}\b/g, "").toLowerCase();
+  const base = (r: BankRow) =>
+    r.concept
+      .toLowerCase()
+      .replace(/venta|devoluci[oó]n|anulaci[oó]n/g, "")
+      .replace(/\s+\d{4}\b/g, "")
+      .replace(/\s+/g, " ");
   const used = new Set<number>();
   rows.forEach((a, i) => {
     if (used.has(i) || a.amount <= 0) return;

@@ -10,6 +10,7 @@ import {
   type ColumnGuess,
   bankRef,
   cancelReversals,
+  detectSource,
   suggestMember,
   dailyTotals,
   guessColumns,
@@ -60,6 +61,7 @@ export function ReconciliationTool({
   importedRefs: string[];
 }) {
   const [ignoreReversals, setIgnoreReversals] = useState(true);
+  const [source, setSource] = useState<"tpv" | "banco" | "otro">("otro");
   const [fileName, setFileName] = useState<string | null>(null);
   const [rawRows, setRawRows] = useState<string[][]>([]);
   const [headerRow, setHeaderRow] = useState(0);
@@ -108,6 +110,10 @@ export function ReconciliationTool({
     setCols(guessColumns(rows[h] ?? []));
     setFrom("");
     setTo("");
+    const kind = detectSource(rows[h] ?? []);
+    setSource(kind);
+    if (kind === "tpv") presetTpv();
+    else if (kind === "banco") presetTransferencias();
   }
 
   const headers = rawRows[headerRow] ?? [];
@@ -144,6 +150,15 @@ export function ReconciliationTool({
   // solo da un abono por día con la fecha y el importe, así que se cuadra
   // por día contra los cobros con tarjeta; el resto (transferencias y
   // traspasos de altas y cuotas) se cuadra cobro a cobro.
+  function presetTpv() {
+    setInclude("");
+    setExclude("");
+    setMode("uno");
+    setTolerance(0);
+    setOnlyPositive(false);
+    setIgnoreReversals(true);
+    if (hasMethodColumn) setMethod("tarjeta");
+  }
   function presetDatafono() {
     setInclude("Comercia");
     setExclude("");
@@ -252,6 +267,7 @@ export function ReconciliationTool({
         {fileError && <p className="mt-2 text-sm text-warning">{fileError}</p>}
         {fileName && (
           <p className="mt-2 text-xs text-muted">
+            {source === "tpv" ? "Listado de operaciones del datáfono. " : source === "banco" ? "Movimientos de la cuenta del banco. " : ""}
             {fileName}: {parsed.rows.length} movimientos leídos
             {parsed.skipped > 0 && `, ${parsed.skipped} filas ignoradas (sin fecha o importe válidos)`}.
           </p>
@@ -333,8 +349,11 @@ export function ReconciliationTool({
             <button type="button" onClick={presetTransferencias} className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-accent hover:text-accent">
               Altas y cuotas (transferencias)
             </button>
+            <button type="button" onClick={presetTpv} className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-accent hover:text-accent">
+              Datáfono: operación a operación (descarga del TPV)
+            </button>
             <button type="button" onClick={presetDatafono} className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-accent hover:text-accent">
-              Datáfono (total por día)
+              Datáfono: total por día (extracto del banco)
             </button>
           </div>
           <div className="flex flex-wrap items-end gap-3">
@@ -469,11 +488,13 @@ export function ReconciliationTool({
                 headers={["Fila", "Fecha", "Concepto", "Importe"]}
                 rows={oneToOne.onlyBank.map((r) => [String(r.index), fmtDate(r.date), r.concept, eur(r.amount)])}
               />
-              <BankImport
-                key={oneToOne.onlyBank.map(bankRef).join("|")}
-                rows={oneToOne.onlyBank.filter((r) => r.amount > 0 && !/comercia/i.test(r.concept))}
-                members={members}
-              />
+              {source !== "tpv" && (
+                <BankImport
+                  key={oneToOne.onlyBank.map(bankRef).join("|")}
+                  rows={oneToOne.onlyBank.filter((r) => r.amount > 0 && !/comercia/i.test(r.concept))}
+                  members={members}
+                />
+              )}
               <Table
                 title={`Cuadran (${oneToOne.matches.length})`}
                 hint="Mismo importe y fecha dentro del margen. «Nombre» indica que el nombre del socio aparece en el concepto del banco; si no, revisa que sea el pago correcto."
