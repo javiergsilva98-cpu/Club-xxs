@@ -25,7 +25,7 @@ const SECTIONS: { title: string; steps: React.ReactNode[] }[] = [
       <>Escribe tu PIN.</>,
       <>Toca lo que vas a tomar.</>,
       <>
-        Al tocar un producto eliges «Para mí» o «Para un invitado» (tiene otro precio). Si un invitado viene solo, puede pedir con «Soy invitado» escribiendo su nombre.
+        Al tocar un producto eliges «Para mí» o «Para un invitado» (tiene otro precio). Si un invitado viene solo, puede pedir con «Soy invitado» escribiendo su nombre y paga en el momento con tarjeta.
       </>,
       <>
         Al acabar pulsa <b>Terminar</b>. Si se te olvida, la tablet vuelve sola al inicio al minuto sin tocarla o a los 3 minutos.

@@ -275,7 +275,8 @@ export function TabletApp({
             </span>
             <p className="mt-3 text-xl font-extrabold text-foreground">Pedir como invitado</p>
             <p className="mt-1 text-center text-sm text-muted">
-              Escribe tu nombre. Se cobra a precio de invitado.
+              Escribe tu nombre. Pides a precio de invitado y pagas cada pedido en el momento con tarjeta
+              en el datáfono.
             </p>
             <input
               autoFocus
@@ -343,7 +344,11 @@ export function TabletApp({
                   </span>
                   <div className="flex-1">
                     <p className="text-base font-bold text-success">Apuntado: {lastOrder}</p>
-                    <p className="text-sm text-success/80">Puedes pedir algo más o pulsar Terminar.</p>
+                    <p className="text-sm text-success/80">
+                      {isGuestSession
+                        ? "Págalo ahora con tarjeta en el datáfono. Puedes pedir algo más o pulsar Terminar."
+                        : "Puedes pedir algo más o pulsar Terminar."}
+                    </p>
                   </div>
                 </div>
               )}
@@ -423,7 +428,8 @@ export function TabletApp({
               </p>
             ) : (
               <p className="mt-1 text-sm text-muted">
-                Se apunta a nombre de {guestName.trim()} (invitado) y no se puede deshacer.
+                Se apunta a nombre de {guestName.trim()} (invitado) y se paga en el momento con tarjeta en el
+                datáfono.
               </p>
             )}
             {orderError && <p className="mt-3 text-sm font-semibold text-red-600">{orderError}</p>}
@@ -434,7 +440,7 @@ export function TabletApp({
                 disabled={ordering}
                 className="mt-5 flex w-full flex-col items-center gap-1 rounded-2xl bg-accent px-4 py-5 text-accent-foreground disabled:opacity-50"
               >
-                <span className="text-base font-bold">Sí, apuntar</span>
+                <span className="text-base font-bold">Apuntar y pagar con tarjeta</span>
                 <span className="text-2xl font-extrabold">{eur(confirming.guest_price || confirming.price)}</span>
               </button>
             )}
