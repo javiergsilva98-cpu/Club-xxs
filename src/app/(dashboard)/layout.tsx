@@ -40,13 +40,14 @@ export default async function DashboardLayout({
   const isRealAdmin = session.role === "admin";
 
   const { data: ownMember } = profile?.member_id
-    ? await supabase.from("members").select("avatar_url").eq("id", profile.member_id).single()
+    ? await supabase.from("members").select("avatar_url, full_name").eq("id", profile.member_id).single()
     : { data: null };
 
   const demoRole = await getDemoRole();
   const navItems = NAV_BY_ROLE[demoRole];
   const mobileNavItems = [{ href: "/", label: "Panel" }, ...navItems];
-  const firstName = (user.email ?? "").split("@")[0];
+  // Nombre de la ficha de socio si la hay; si no, lo que va delante del @.
+  const firstName = ownMember?.full_name?.split(" ")[0] ?? (user.email ?? "").split("@")[0];
   const displayName = firstName.charAt(0).toUpperCase() + firstName.slice(1);
 
 
@@ -62,10 +63,9 @@ export default async function DashboardLayout({
               XXS
             </Link>
             <div>
-              <Link href="/perfil" className="text-xs font-medium text-muted hover:text-foreground">
+              <Link href="/perfil" className="text-sm font-semibold text-foreground hover:text-accent">
                 Hola, {displayName}
               </Link>
-              <p className="text-base font-bold tracking-tight text-foreground">Club XXS</p>
             </div>
           </div>
 
