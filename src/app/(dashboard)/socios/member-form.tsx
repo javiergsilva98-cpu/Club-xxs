@@ -5,7 +5,7 @@ import { createMemberAccount } from "./actions";
 import { CLUB_ROLES, CLUB_ROLE_LABELS, type ClubRole } from "@/lib/demo-role";
 import { generatePassword } from "@/lib/generate-password";
 
-const MEMBER_ROLES = CLUB_ROLES.filter((r): r is ClubRole => r !== "admin");
+const MEMBER_ROLES: readonly ClubRole[] = CLUB_ROLES;
 
 function buildInviteMessage({
   memberName,

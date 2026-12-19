@@ -13,7 +13,7 @@ export function RoleSwitcher({ current }: { current: ClubRole }) {
 
   return (
     <div className="flex items-center gap-2 rounded-full border border-border bg-card py-1 pl-3 pr-2 text-xs">
-      <span className="hidden text-muted sm:inline">Viendo como</span>
+      <span className="hidden text-muted sm:inline">Ver como</span>
       <select
         id="demo-role"
         value={current}
@@ -23,7 +23,6 @@ export function RoleSwitcher({ current }: { current: ClubRole }) {
         {CLUB_ROLES.map((role) => (
           <option key={role} value={role}>
             {CLUB_ROLE_LABELS[role]}
-            {role === "secretario" ? " (rol pendiente de definir)" : ""}
           </option>
         ))}
       </select>

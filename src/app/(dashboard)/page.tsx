@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getDemoRole, getDemoMemberIdCookie } from "@/lib/demo-context";
 import { NAV_BY_ROLE } from "@/lib/demo-role";
+import { FEATURES } from "@/lib/features";
 import { closeExpiredVotes } from "./votaciones/actions";
 import { IncomingTransferBanner } from "./fichaje/incoming-transfer-banner";
 import {
@@ -17,6 +18,7 @@ import {
   CheckIcon,
   AlertIcon,
   KeyIcon,
+  HelpIcon,
 } from "@/components/icons";
 
 type Icon = (props: { className?: string }) => React.JSX.Element;
@@ -33,12 +35,14 @@ const TILE_ICON: Record<string, Icon> = {
   "/documentos": FolderIcon,
   "/usuarios": UserPlusIcon,
   "/auditoria": ShieldIcon,
+  "/ayuda": HelpIcon,
 };
 
 const TILE_SUBTITLE: Record<string, string> = {
   "/socios": "Ficha de socios",
-  "/consumos": "Marcar consumición",
-  "/tesoreria": "Balance del club",
+  "/consumos": "Pide lo que tomes",
+  "/tesoreria": "Saldo, cuota y pagos",
+  "/ayuda": "Cómo usar la app",
   "/inventario": "Stock de bodega",
   "/calendario": "Eventos y reservas",
   "/votaciones": "Vota y consulta resultados",
@@ -72,16 +76,18 @@ export default async function DashboardHome() {
 
   // Sin cron: cierra por sistema cualquier votación con fecha límite
   // vencida antes de mirar si hay resultados recientes que anunciar.
-  await closeExpiredVotes();
+  if (FEATURES.votaciones) await closeExpiredVotes();
   const sevenDaysAgo = new Date();
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-  const { data: recentAutoClosed } = await supabase
-    .from("votes")
-    .select("id, question, deadline")
-    .eq("auto_closed", true)
-    .gte("deadline", sevenDaysAgo.toISOString())
-    .order("deadline", { ascending: false })
-    .limit(2);
+  const { data: recentAutoClosed } = FEATURES.votaciones
+    ? await supabase
+        .from("votes")
+        .select("id, question, deadline")
+        .eq("auto_closed", true)
+        .gte("deadline", sevenDaysAgo.toISOString())
+        .order("deadline", { ascending: false })
+        .limit(2)
+    : { data: [] as { id: string; question: string; deadline: string }[] };
   const closedVotes = await Promise.all(
     (recentAutoClosed ?? []).map(async (v) => {
       const { data: results } = await supabase.rpc("vote_results", { p_vote_id: v.id });
@@ -92,7 +98,7 @@ export default async function DashboardHome() {
   );
 
   let lowStockCount = 0;
-  if (["admin", "presidente", "vicepresidente", "tesorero", "bodeguero"].includes(demoRole)) {
+  if (demoRole === "admin" || demoRole === "bodeguero") {
     const { data: inventoryData } = await supabase
       .from("inventory_items")
       .select("current_stock, low_stock_threshold");
@@ -119,7 +125,9 @@ export default async function DashboardHome() {
       .maybeSingle(),
   ]);
   const clubIsOpen = clubStatusData?.is_open ?? false;
-  const isResponsibleNow = clubIsOpen && clubStatusData?.responsible_member_id === currentMemberIdForClub;
+  const isResponsibleNow =
+    FEATURES.fichaje && clubIsOpen && clubStatusData?.responsible_member_id === currentMemberIdForClub;
+  const showIncomingTransfer = FEATURES.fichaje && !!incomingTransferData;
 
   let heroLabel = "Socios activos";
   let heroValue = "0";
@@ -210,29 +218,6 @@ export default async function DashboardHome() {
       trailing: r.cost > 0 ? `-${eur(r.cost)}` : "—",
       tone: "negative",
     }));
-  } else if (demoRole === "secretario") {
-    const [{ count: members }, { count: pendingEvents }, { data: recentMembers }] = await Promise.all([
-      supabase.from("members").select("*", { count: "exact", head: true }).eq("status", "activo"),
-      supabase.from("events").select("*", { count: "exact", head: true }).neq("charge_status", "cobrado"),
-      supabase
-        .from("members")
-        .select("id, full_name, joined_at")
-        .order("joined_at", { ascending: false })
-        .limit(4),
-    ]);
-
-    heroLabel = "Socios activos";
-    heroValue = String(members ?? 0);
-    secondaryLabel = "Eventos sin cobrar del todo";
-    secondaryValue = String(pendingEvents ?? 0);
-    activityTitle = "Altas recientes";
-    activity = (recentMembers ?? []).map((m) => ({
-      icon: UsersIcon,
-      title: m.full_name,
-      subtitle: `Alta · ${formatDate(m.joined_at)}`,
-      trailing: "",
-      tone: "neutral",
-    }));
   } else {
     const [{ count: members }, { count: pendingEvents }, { data: movementsData }] = await Promise.all([
       supabase.from("members").select("*", { count: "exact", head: true }).eq("status", "activo"),
@@ -261,6 +246,7 @@ export default async function DashboardHome() {
 
   return (
     <div>
+      {FEATURES.fichaje && (
       <Link
         href="/fichaje"
         className="mb-4 flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground"
@@ -269,6 +255,7 @@ export default async function DashboardHome() {
         {clubIsOpen ? "Club abierto" : "Club cerrado"}
         <span className="text-muted">· ver fichaje</span>
       </Link>
+      )}
 
       {isResponsibleNow && (
         <Link
@@ -285,7 +272,7 @@ export default async function DashboardHome() {
         </Link>
       )}
 
-      {incomingTransferData && (
+      {showIncomingTransfer && incomingTransferData && (
         <IncomingTransferBanner transferId={incomingTransferData.id} fromName={incomingTransferData.from_member_name} />
       )}
 
@@ -299,7 +286,7 @@ export default async function DashboardHome() {
           </div>
           <div className="flex-1">
             <p className="text-sm font-bold text-warning">Cuota de este mes pendiente</p>
-            <p className="text-xs text-warning/80">Toca para ver el detalle en Tesorería.</p>
+            <p className="text-xs text-warning/80">Toca para ver el detalle en Mi cuenta.</p>
           </div>
         </Link>
       )}
@@ -357,6 +344,21 @@ export default async function DashboardHome() {
           })}
         </div>
       </div>
+
+      {demoRole === "admin" && (
+        <Link
+          href="/tablet"
+          className="mt-4 flex items-center gap-3 rounded-[18px] border border-border bg-card p-3.5 transition-colors hover:border-accent"
+        >
+          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-accent-soft">
+            <CupIcon className="h-[18px] w-[18px] text-accent" />
+          </div>
+          <div className="flex-1">
+            <p className="text-sm font-bold text-foreground">Abrir vista tablet</p>
+            <p className="text-xs text-muted">Pantalla de pedidos con nombre + PIN para la tablet del club.</p>
+          </div>
+        </Link>
+      )}
 
       {/* Quick access */}
       <p className="mb-2.5 mt-7 text-xs font-bold uppercase tracking-wide text-muted">Accesos rápidos</p>

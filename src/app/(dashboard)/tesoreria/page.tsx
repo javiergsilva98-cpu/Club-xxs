@@ -4,7 +4,7 @@ import { WalletIcon, AlertIcon, CheckIcon } from "@/components/icons";
 import { ExportLink } from "@/components/export-link";
 import { MovementForm } from "./movement-form";
 import { ClubSettingsForm } from "./club-settings-form";
-import { MONEY_EDIT_ROLES as TREASURY_MANAGE_ROLES } from "@/lib/permissions";
+import { MONEY_EDIT_ROLES as TREASURY_MANAGE_ROLES, MONEY_VIEW_ROLES } from "@/lib/permissions";
 
 const INGRESO_TYPES = ["cuota", "ingreso"];
 
@@ -36,15 +36,6 @@ function currentMonthStart() {
 export default async function TesoreriaPage() {
   const supabase = await createClient();
   const demoRole = await getDemoRole();
-
-  if (demoRole === "secretario" || demoRole === "bodeguero") {
-    return (
-      <p className="text-sm text-muted">
-        La tesorería no forma parte de tu rol en esta demo. Cambia a Presidente, Tesorero o Socio
-        arriba a la derecha para verla.
-      </p>
-    );
-  }
 
   const [{ data: movementsData }, { data: consumptionsData }, { data: membersData }, { data: clubBalanceData }, { data: availableBalanceData }, { data: settingsData }] =
     await Promise.all([
@@ -110,7 +101,7 @@ export default async function TesoreriaPage() {
     );
   }
 
-  if (demoRole === "socio") {
+  if (!MONEY_VIEW_ROLES.includes(demoRole)) {
     const cookieId = await getDemoMemberIdCookie();
     const currentId = members.find((m) => m.id === cookieId)?.id ?? members[0]?.id ?? "";
 

@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { reportIncidencia } from "./actions";
+import { FEATURES } from "@/lib/features";
 
 const CATEGORY_LABELS: Record<string, string> = {
   rotura: "Algo roto",
@@ -10,6 +11,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   consumicion_incorrecta: "Consumición mal registrada",
   producto: "Producto de inventario",
   fichaje: "Fichaje / responsable de esa jornada",
+  app: "Fallo o duda de la app",
   otro: "Otro",
 };
 
@@ -59,11 +61,13 @@ export function ReportForm({
           onChange={(e) => setCategoria(e.target.value)}
           className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-accent"
         >
-          {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+          {Object.entries(CATEGORY_LABELS)
+            .filter(([value]) => FEATURES.fichaje || value !== "fichaje")
+            .map(([value, label]) => (
             <option key={value} value={value}>
               {label}
             </option>
-          ))}
+            ))}
         </select>
       </div>
       <div>

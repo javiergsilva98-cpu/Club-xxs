@@ -7,6 +7,7 @@ import { MenuItemRow } from "./menu-item-row";
 import { GuestModeBoard } from "./guest-mode-board";
 import { IncidentButton } from "./incident-button";
 import { KeyIcon } from "@/components/icons";
+import { FEATURES } from "@/lib/features";
 import { MENU_MANAGE_ROLES, EXPORT_ROLES, FULL_HISTORY_ROLES } from "@/lib/permissions";
 
 // El historial completo (todas las consumiciones, sin límite bajo) solo
@@ -83,7 +84,8 @@ export default async function ConsumosPage() {
   // "Estoy en el local" de /fichaje) — se aplica también en el servidor
   // (markConsumption) y en la política RLS, esto es solo para no
   // mostrar siquiera el botón de pedir si ya sabemos que va a fallar.
-  const isCheckedIn = !!activePresence;
+  // Con el fichaje en pausa (src/lib/features.ts) se puede pedir siempre.
+  const isCheckedIn = !FEATURES.fichaje || !!activePresence;
   const history = (historyData ?? []) as unknown as Array<{
     id: string;
     quantity: number;
@@ -106,7 +108,7 @@ export default async function ConsumosPage() {
     <div>
       <div className="mb-5 flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-extrabold tracking-tight text-foreground">Consumiciones</h1>
+          <h1 className="text-xl font-extrabold tracking-tight text-foreground">Pedidos</h1>
           <p className="text-sm text-muted">Toca para pedir lo que tomes</p>
         </div>
         {EXPORT_ROLES.includes(demoRole) && <ExportLink href="/api/export/consumos" label="Exportar" />}
