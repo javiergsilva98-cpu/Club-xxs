@@ -7,8 +7,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 // mandando CRON_SECRET en la cabecera Authorization — cualquier otra
 // petición se rechaza para que nadie más pueda llamarla.
 export async function GET(request: Request) {
+  // Si CRON_SECRET no está configurado se rechaza todo: si no, la
+  // cabecera "Bearer undefined" bastaría para entrar.
+  const secret = process.env.CRON_SECRET;
   const auth = request.headers.get("authorization");
-  if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!secret || auth !== `Bearer ${secret}`) {
     return new NextResponse("No autorizado", { status: 401 });
   }
 
