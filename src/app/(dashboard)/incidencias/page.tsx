@@ -15,16 +15,6 @@ import { INCIDENCIAS_RESOLVE_ROLES as RESOLVE_ROLES } from "@/lib/permissions";
 // cual pedía la Fase 7 en vez de mirar el patrón habitual de
 // admin+presidente+vice.
 
-const CATEGORY_LABELS: Record<string, string> = {
-  rotura: "Algo roto",
-  falta_material: "Falta material",
-  convivencia: "Convivencia",
-  consumicion_incorrecta: "Consumición mal registrada",
-  producto: "Producto de inventario",
-  fichaje: "Fichaje / responsable",
-  app: "Fallo de la app",
-  otro: "Otro",
-};
 const ESTADOS = ["pendiente", "en_revision", "resuelta"] as const;
 const ESTADO_LABELS: Record<string, string> = { pendiente: "Pendiente", en_revision: "En revisión", resuelta: "Resuelta" };
 
@@ -46,12 +36,14 @@ type RawIncidencia = {
 export default async function IncidenciasPage({
   searchParams,
 }: {
-  searchParams: Promise<{ estado?: string; categoria?: string }>;
+  searchParams: Promise<{ estado?: string; ambito?: string }>;
 }) {
-  const { estado: estadoFilter, categoria: categoriaFilter } = await searchParams;
+  const { estado: estadoFilter, ambito: ambitoParam } = await searchParams;
+  const ambitoFilter = ambitoParam === "app" || ambitoParam === "club" ? ambitoParam : undefined;
   const supabase = await createClient();
   const demoRole = await getDemoRole();
   const canResolve = RESOLVE_ROLES.includes(demoRole);
+  const seeAll = demoRole === "admin";
 
   const cookieId = await getDemoMemberIdCookie();
   const { data: membersData } = await supabase
@@ -73,8 +65,15 @@ export default async function IncidenciasPage({
   if (estadoFilter && (ESTADOS as readonly string[]).includes(estadoFilter)) {
     query = query.eq("estado", estadoFilter);
   }
-  if (categoriaFilter && categoriaFilter in CATEGORY_LABELS) {
-    query = query.eq("categoria", categoriaFilter);
+  if (ambitoFilter === "app") {
+    query = query.eq("categoria", "app");
+  } else if (ambitoFilter === "club") {
+    query = query.neq("categoria", "app");
+  }
+  // Solo los admin ven las incidencias de todo el mundo; el resto, solo
+  // las suyas (también lo aplica la política RLS de la migración 0032).
+  if (!seeAll) {
+    query = query.eq("reportado_por_member_id", currentMemberId || "00000000-0000-0000-0000-000000000000");
   }
 
   const [{ data: incidenciasData }, { data: consumptionsData }, { data: inventoryItemsData }, { data: eventsData }] =
@@ -117,12 +116,12 @@ export default async function IncidenciasPage({
   const inventoryItems = inventoryItemsData ?? [];
   const events = (eventsData ?? []).map((e) => ({ id: e.id, name: `${e.name} (${e.event_date})` }));
 
-  function filterHref(next: { estado?: string; categoria?: string }) {
+  function filterHref(next: { estado?: string; ambito?: string }) {
     const params = new URLSearchParams();
-    const e = next.estado !== undefined ? next.estado : estadoFilter;
-    const c = next.categoria !== undefined ? next.categoria : categoriaFilter;
+    const e = "estado" in next ? next.estado : estadoFilter;
+    const c = "ambito" in next ? next.ambito : ambitoFilter;
     if (e) params.set("estado", e);
-    if (c) params.set("categoria", c);
+    if (c) params.set("ambito", c);
     const qs = params.toString();
     return qs ? `/incidencias?${qs}` : "/incidencias";
   }
@@ -136,9 +135,9 @@ export default async function IncidenciasPage({
         <h1 className="text-xl font-extrabold tracking-tight text-foreground">Incidencias</h1>
       </div>
       <p className="mb-5 mt-1 text-sm text-muted">
-        ¿Algo roto, falta material, un pedido mal apuntado o un fallo de la app? Cuéntalo aquí. Los
-        admin y el bodeguero lo revisan y cambian el estado (pendiente, en revisión, resuelta), y
-        todo el club ve en qué punto está.
+        ¿Algo roto en el club o un fallo de la app? Cuéntalo aquí. Los admin lo revisan y cambian el
+        estado (pendiente, en revisión, resuelta).
+        {!seeAll && " Aquí ves solo las tuyas y en qué punto están."}
       </p>
 
       <div id="reportar" className="mb-7 scroll-mt-24">
@@ -164,17 +163,17 @@ export default async function IncidenciasPage({
         ))}
       </div>
       <div className="mb-5 flex flex-wrap gap-1.5">
-        <Link
-          href={filterHref({ categoria: undefined })}
-          className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${!categoriaFilter ? "border-accent bg-accent-soft text-accent" : "border-border text-muted"}`}
-        >
-          Todas las categorías
-        </Link>
-        {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+        {(
+          [
+            [undefined, "Todas"],
+            ["club", "El club"],
+            ["app", "La app"],
+          ] as const
+        ).map(([value, label]) => (
           <Link
-            key={value}
-            href={filterHref({ categoria: value })}
-            className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${categoriaFilter === value ? "border-accent bg-accent-soft text-accent" : "border-border text-muted"}`}
+            key={label}
+            href={filterHref({ ambito: value })}
+            className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${ambitoFilter === value ? "border-accent bg-accent-soft text-accent" : "border-border text-muted"}`}
           >
             {label}
           </Link>

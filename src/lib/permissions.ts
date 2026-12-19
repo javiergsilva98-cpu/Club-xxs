@@ -26,7 +26,7 @@ export const FULL_HISTORY_ROLES = MONEY_VIEW_ROLES;
 export const VOTE_CREATE_ROLES: ClubRole[] = ["admin"];
 export const VOTE_MANAGE_ROLES: ClubRole[] = ["admin", "bodeguero"];
 
-export const INCIDENCIAS_RESOLVE_ROLES: ClubRole[] = ["admin", "bodeguero"];
+export const INCIDENCIAS_RESOLVE_ROLES: ClubRole[] = ["admin"];
 export const FICHAJE_HISTORY_ROLES: ClubRole[] = ["admin"];
 
 export const DOCUMENTS_GENERAL_MANAGE_ROLES: ClubRole[] = ["admin"];
