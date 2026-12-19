@@ -2,10 +2,13 @@
 // banco o del datáfono. Todo se hace en el navegador: el fichero que sube
 // tesorería no se guarda en ningún sitio.
 //
-// No sabemos todavía qué banco ni qué formato de extracto usa el club,
-// así que aquí no se asume ninguno: se lee cualquier CSV (separador ";",
-// "," o tabulador), se adivinan las columnas de fecha/importe/concepto
-// por el nombre de la cabecera y el usuario puede corregirlas a mano.
+// Se lee cualquier CSV (separador ";", "," o tabulador) o la descarga
+// .xls del banco (ver lib/xls.ts), se adivinan las columnas de
+// fecha/importe/concepto por el nombre de la cabecera y el usuario puede
+// corregirlas a mano. Probado con la descarga gratuita de movimientos de
+// CaixaBank (columnas Fecha, Fecha valor, Movimiento, Más datos,
+// Importe, Saldo), donde el datáfono (Comercia Global Payments) aparece
+// como un abono diario "ON <nº comercio> <DDMM>".
 
 export type AppPayment = {
   id: string;
@@ -87,24 +90,32 @@ export function parseCsv(text: string): string[][] {
 }
 
 // Muchos bancos ponen unas líneas de cabecera (titular, cuenta, fechas)
-// antes de la tabla. Se toma como cabecera la primera fila que tiene
-// tantas columnas como la mayoría de filas del fichero.
+// antes de la tabla. Se toma como cabecera la primera fila en la que se
+// reconocen las columnas de fecha e importe; si ninguna, la primera con
+// tantas celdas rellenas como la mayoría de filas del fichero.
 export function guessHeaderRow(rows: string[][]): number {
+  const byName = rows.slice(0, 30).findIndex((r) => {
+    const g = guessColumns(r);
+    return g.date >= 0 && g.amount >= 0;
+  });
+  if (byName !== -1) return byName;
+
+  const filled = rows.map((r) => r.filter((c) => c !== "").length);
   const counts = new Map<number, number>();
-  for (const r of rows) counts.set(r.length, (counts.get(r.length) ?? 0) + 1);
+  for (const n of filled) counts.set(n, (counts.get(n) ?? 0) + 1);
   let modal = 0;
   let modalCount = -1;
-  for (const [len, n] of counts) {
-    if (n > modalCount || (n === modalCount && len > modal)) {
-      modal = len;
-      modalCount = n;
+  for (const [n, k] of counts) {
+    if (k > modalCount || (k === modalCount && n > modal)) {
+      modal = n;
+      modalCount = k;
     }
   }
-  const idx = rows.findIndex((r) => r.length === modal);
+  const idx = filled.findIndex((n) => n >= modal);
   return idx === -1 ? 0 : idx;
 }
 
-export type ColumnGuess = { date: number; amount: number; concept: number };
+export type ColumnGuess = { date: number; amount: number; concept: number[] };
 
 export function guessColumns(headers: string[]): ColumnGuess {
   const norm = headers.map((h) =>
@@ -118,7 +129,9 @@ export function guessColumns(headers: string[]): ColumnGuess {
   if (date === -1) date = find(/date|f\.?\s*valor|dia/);
   let amount = find(/importe|amount|cantidad/);
   if (amount === -1) amount = find(/total|euros|eur/);
-  const concept = find(/concepto|descripcion|detalle|movimiento|comercio|observ/);
+  const concept = norm
+    .map((h, i) => (/concepto|descripcion|detalle|movimiento|mas datos|comercio|observ|ordenante|beneficiario/.test(h) ? i : -1))
+    .filter((i) => i >= 0 && i !== date && i !== amount);
   return { date, amount, concept };
 }
 
@@ -163,6 +176,16 @@ export function parseAmount(raw: string): number | null {
 export function parseDate(raw: string): string | null {
   if (!raw) return null;
   const s = raw.trim();
+  // Número de serie de Excel (días desde el 30/12/1899): así llegan las
+  // fechas al leer un .xls. Se acotan a 1954-2119 para no confundir un
+  // importe con una fecha.
+  if (/^\d{5}$/.test(s)) {
+    const serial = Number(s);
+    if (serial >= 20000 && serial <= 80000) {
+      const d = new Date(Date.UTC(1899, 11, 30) + serial * 86_400_000);
+      return d.toISOString().slice(0, 10);
+    }
+  }
   let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
   if (m) return toIso(Number(m[1]), Number(m[2]), Number(m[3]));
   m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/);
@@ -198,7 +221,10 @@ export function rowsToBankRows(
       index: i + 1,
       date,
       amount,
-      concept: cols.concept >= 0 ? (r[cols.concept] ?? "") : "",
+      concept: cols.concept
+        .map((c) => r[c] ?? "")
+        .filter(Boolean)
+        .join(" · "),
     });
   }
   return { rows: out, skipped };
@@ -220,31 +246,53 @@ export function shiftDate(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export type Match = { app: AppPayment; bank: BankRow; daysApart: number };
+export type Match = { app: AppPayment; bank: BankRow; daysApart: number; nameMatch: boolean };
+
+function words(s: string): Set<string> {
+  return new Set(
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 3),
+  );
+}
+
+// Palabras del nombre (de 3 letras o más) que aparecen a la vez en el
+// cobro de la app y en el concepto del banco.
+function nameScore(a: Set<string>, b: Set<string>): number {
+  let n = 0;
+  for (const w of a) if (b.has(w)) n++;
+  return n;
+}
 
 // Cobro a cobro: mismo importe al céntimo y como mucho `toleranceDays`
-// de diferencia entre fechas (el banco suele anotar los cobros con
-// tarjeta uno o varios días después). Si hay varios candidatos se elige
-// el más cercano en fecha.
+// de diferencia entre fechas. Si hay varios candidatos (p. ej. varias
+// altas de 140 € el mismo día) se prefiere el que comparte el nombre del
+// socio con el concepto del banco (las transferencias traen el nombre de
+// quien paga) y, después, el más cercano en fecha.
 export function matchOneToOne(app: AppPayment[], bank: BankRow[], toleranceDays: number) {
-  const pairs: { a: number; b: number; diff: number }[] = [];
+  const appWords = app.map((p) => words(p.label));
+  const bankWords = bank.map((r) => words(r.concept));
+  const pairs: { a: number; b: number; diff: number; score: number }[] = [];
   app.forEach((p, a) => {
     bank.forEach((r, b) => {
       if (cents(p.amount) !== cents(r.amount)) return;
       const diff = Math.abs(dayDiff(r.date, p.date));
-      if (diff <= toleranceDays) pairs.push({ a, b, diff });
+      if (diff <= toleranceDays) pairs.push({ a, b, diff, score: nameScore(appWords[a], bankWords[b]) });
     });
   });
-  pairs.sort((x, y) => x.diff - y.diff || x.a - y.a || x.b - y.b);
+  pairs.sort((x, y) => y.score - x.score || x.diff - y.diff || x.a - y.a || x.b - y.b);
 
   const usedA = new Set<number>();
   const usedB = new Set<number>();
   const matches: Match[] = [];
-  for (const { a, b, diff } of pairs) {
+  for (const { a, b, diff, score } of pairs) {
     if (usedA.has(a) || usedB.has(b)) continue;
     usedA.add(a);
     usedB.add(b);
-    matches.push({ app: app[a], bank: bank[b], daysApart: diff });
+    matches.push({ app: app[a], bank: bank[b], daysApart: diff, nameMatch: score > 0 });
   }
   return {
     matches: matches.sort((x, y) => x.app.date.localeCompare(y.app.date)),
@@ -255,10 +303,29 @@ export function matchOneToOne(app: AppPayment[], bank: BankRow[], toleranceDays:
 
 export type DailyRow = { date: string; app: number; bank: number; diff: number };
 
+// El abono del datáfono de CaixaBank (Comercia Global Payments) lleva en
+// el concepto "ON <nº comercio> <DDMM>". En el extracto real del club
+// ese DDMM es el día anterior al de la fecha del abono, así que se toma
+// como el día de las ventas. Si el concepto no tiene ese formato se
+// devuelve null y se usa el desfase de días configurado.
+export function saleDateFromConcept(row: BankRow): string | null {
+  const m = row.concept.match(/\bON\s+\d+\s+(\d{2})(\d{2})\b/);
+  if (!m) return null;
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  if (day < 1 || day > 31 || month < 1 || month > 12) return null;
+  const bankYear = Number(row.date.slice(0, 4));
+  const bankMonth = Number(row.date.slice(5, 7));
+  // Ventas de diciembre abonadas en enero: año anterior.
+  const year = month > bankMonth ? bankYear - 1 : bankYear;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 // Por día: útil cuando el datáfono liquida en el banco un único abono
 // con la suma de los cobros del día (y a veces con la comisión ya
-// descontada). `bankOffsetDays` desplaza las fechas del banco hacia
-// atrás para alinear el abono con el día en que se cobró.
+// descontada). Cada abono se asigna al día de las ventas: el que indica
+// el concepto si lo trae (saleDateFromConcept) o, si no, su fecha menos
+// `bankOffsetDays`.
 export function dailyTotals(app: AppPayment[], bank: BankRow[], bankOffsetDays: number): DailyRow[] {
   const map = new Map<string, { app: number; bank: number }>();
   const get = (d: string) => {
@@ -270,7 +337,7 @@ export function dailyTotals(app: AppPayment[], bank: BankRow[], bankOffsetDays: 
     return v;
   };
   for (const p of app) get(p.date).app += cents(p.amount);
-  for (const r of bank) get(shiftDate(r.date, -bankOffsetDays)).bank += cents(r.amount);
+  for (const r of bank) get(saleDateFromConcept(r) ?? shiftDate(r.date, -bankOffsetDays)).bank += cents(r.amount);
   return [...map.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([date, v]) => ({ date, app: v.app / 100, bank: v.bank / 100, diff: (v.bank - v.app) / 100 }));

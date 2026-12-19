@@ -12,6 +12,7 @@ import {
   parseCsv,
   rowsToBankRows,
 } from "@/lib/reconciliation";
+import { readXls } from "@/lib/xls";
 
 const METHOD_LABELS: Record<string, string> = {
   efectivo: "Efectivo",
@@ -51,7 +52,10 @@ export function ReconciliationTool({
   const [fileName, setFileName] = useState<string | null>(null);
   const [rawRows, setRawRows] = useState<string[][]>([]);
   const [headerRow, setHeaderRow] = useState(0);
-  const [cols, setCols] = useState<ColumnGuess>({ date: -1, amount: -1, concept: -1 });
+  const [cols, setCols] = useState<ColumnGuess>({ date: -1, amount: -1, concept: [] });
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [include, setInclude] = useState("");
+  const [exclude, setExclude] = useState("");
   const [onlyPositive, setOnlyPositive] = useState(true);
   const [method, setMethod] = useState<string>("todas");
   const [mode, setMode] = useState<"uno" | "dia">("uno");
@@ -66,9 +70,26 @@ export function ReconciliationTool({
     // UTF-8: si al leer como UTF-8 aparecen caracteres inválidos, se
     // vuelve a leer como windows-1252 para no romper acentos.
     const buf = await file.arrayBuffer();
-    let text = new TextDecoder("utf-8").decode(buf);
-    if (text.includes("\uFFFD")) text = new TextDecoder("windows-1252").decode(buf);
-    const rows = parseCsv(text);
+    const head = new Uint8Array(buf.slice(0, 4));
+    let rows: string[][];
+    setFileError(null);
+    try {
+      if (head[0] === 0xd0 && head[1] === 0xcf) {
+        // Excel 97-2003 (.xls): la descarga gratuita del banco.
+        rows = readXls(buf);
+      } else if (head[0] === 0x50 && head[1] === 0x4b) {
+        throw new Error("Este es un Excel moderno (.xlsx). Ábrelo y guárdalo como .xls (Excel 97-2003) o CSV.");
+      } else {
+        let text = new TextDecoder("utf-8").decode(buf);
+        if (text.includes("\uFFFD")) text = new TextDecoder("windows-1252").decode(buf);
+        rows = parseCsv(text);
+      }
+    } catch (e) {
+      setFileName(null);
+      setRawRows([]);
+      setFileError(e instanceof Error ? e.message : "No se pudo leer el fichero.");
+      return;
+    }
     const h = guessHeaderRow(rows);
     setFileName(file.name);
     setRawRows(rows);
@@ -93,7 +114,39 @@ export function ReconciliationTool({
   const rangeTo = to || bankMax || "";
   const inRange = (d: string) => (!rangeFrom || d >= rangeFrom) && (!rangeTo || d <= rangeTo);
 
-  const bankRows = parsed.rows.filter((r) => inRange(r.date) && (!onlyPositive || r.amount > 0));
+  const norm = (t: string) =>
+    t
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+  const inc = norm(include.trim());
+  const exc = norm(exclude.trim());
+  const bankRows = parsed.rows.filter(
+    (r) =>
+      inRange(r.date) &&
+      (!onlyPositive || r.amount > 0) &&
+      (!inc || norm(r.concept).includes(inc)) &&
+      (!exc || !norm(r.concept).includes(exc)),
+  );
+
+  // Atajos para el banco del club: el datáfono (Comercia Global Payments)
+  // solo da un abono por día con la fecha y el importe, así que se cuadra
+  // por día contra los cobros con tarjeta; el resto (transferencias y
+  // traspasos de altas y cuotas) se cuadra cobro a cobro.
+  function presetDatafono() {
+    setInclude("Comercia");
+    setExclude("");
+    setMode("dia");
+    setOnlyPositive(false);
+    if (hasMethodColumn) setMethod("tarjeta");
+  }
+  function presetTransferencias() {
+    setInclude("");
+    setExclude("Comercia");
+    setMode("uno");
+    setOnlyPositive(true);
+    setMethod("todas");
+  }
   const appRows = payments.filter(
     (p) =>
       inRange(p.date) &&
@@ -119,6 +172,7 @@ export function ReconciliationTool({
           fmtDate(m.bank.date),
           m.bank.concept,
           m.bank.amount.toFixed(2),
+          m.nameMatch ? "Sí" : "No",
         ]),
         ...oneToOne.onlyApp.map((p) => [
           "Solo en la app",
@@ -126,6 +180,7 @@ export function ReconciliationTool({
           p.label,
           p.method ? METHOD_LABELS[p.method] : "",
           p.amount.toFixed(2),
+          "",
           "",
           "",
           "",
@@ -139,12 +194,13 @@ export function ReconciliationTool({
           fmtDate(r.date),
           r.concept,
           r.amount.toFixed(2),
+          "",
         ]),
       ];
       download(
         `conciliacion-${rangeFrom}-${rangeTo}.csv`,
         toCsv(
-          ["Resultado", "Fecha app", "Cobro app", "Forma de pago", "Importe app (€)", "Fecha banco", "Concepto banco", "Importe banco (€)"],
+          ["Resultado", "Fecha app", "Cobro app", "Forma de pago", "Importe app (€)", "Fecha banco", "Concepto banco", "Importe banco (€)", "Coincide nombre"],
           rows,
         ),
       );
@@ -165,13 +221,14 @@ export function ReconciliationTool({
         <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">1. Fichero del banco o datáfono</p>
         <input
           type="file"
-          accept=".csv,.txt,text/csv"
+          accept=".xls,.csv,.txt,text/csv,application/vnd.ms-excel"
           onChange={(e) => onFile(e.target.files?.[0])}
           className="block w-full text-sm text-foreground file:mr-3 file:rounded-xl file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent-foreground"
         />
         <p className="mt-2 text-xs text-muted">
-          Formato CSV. Si el banco solo da Excel (.xls/.xlsx), ábrelo y usa &quot;Guardar como → CSV&quot;.
+          Vale la descarga de movimientos del banco tal cual (.xls) o un CSV.
         </p>
+        {fileError && <p className="mt-2 text-sm text-warning">{fileError}</p>}
         {fileName && (
           <p className="mt-2 text-xs text-muted">
             {fileName}: {parsed.rows.length} movimientos leídos
@@ -202,9 +259,9 @@ export function ReconciliationTool({
                 ))}
               </select>
             </label>
-            {(["date", "amount", "concept"] as const).map((key) => (
+            {(["date", "amount"] as const).map((key) => (
               <label key={key} className="text-xs text-muted">
-                {key === "date" ? "Fecha" : key === "amount" ? "Importe" : "Concepto (opcional)"}
+                {key === "date" ? "Fecha" : "Importe"}
                 <select
                   className={`mt-1 block ${inputClass}`}
                   value={cols[key]}
@@ -220,6 +277,30 @@ export function ReconciliationTool({
               </label>
             ))}
           </div>
+          <div className="mt-3 text-xs text-muted">
+            Concepto (se juntan las columnas marcadas):
+            <div className="mt-1 flex flex-wrap gap-3">
+              {headers.map((h, i) =>
+                i === cols.date || i === cols.amount ? null : (
+                  <label key={i} className="flex items-center gap-1.5 text-sm text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={cols.concept.includes(i)}
+                      onChange={(e) =>
+                        setCols({
+                          ...cols,
+                          concept: e.target.checked
+                            ? [...cols.concept, i].sort((a, b) => a - b)
+                            : cols.concept.filter((c) => c !== i),
+                        })
+                      }
+                    />
+                    {h || `Columna ${i + 1}`}
+                  </label>
+                ),
+              )}
+            </div>
+          </div>
           {!columnsReady && <p className="mt-2 text-sm text-warning">Elige al menos la columna de fecha y la de importe.</p>}
         </section>
       )}
@@ -227,6 +308,14 @@ export function ReconciliationTool({
       {hasFile && columnsReady && (
         <section className="rounded-[18px] border border-border bg-card p-4">
           <p className="mb-3 text-xs font-bold uppercase tracking-wide text-muted">3. Qué comparar</p>
+          <div className="mb-3 flex flex-wrap gap-2">
+            <button type="button" onClick={presetTransferencias} className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-accent hover:text-accent">
+              Altas y cuotas (transferencias)
+            </button>
+            <button type="button" onClick={presetDatafono} className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-accent hover:text-accent">
+              Datáfono (total por día)
+            </button>
+          </div>
           <div className="flex flex-wrap items-end gap-3">
             <label className="text-xs text-muted">
               Desde
@@ -282,6 +371,14 @@ export function ReconciliationTool({
                 />
               </label>
             )}
+            <label className="text-xs text-muted">
+              Concepto del banco contiene
+              <input className={`mt-1 block w-36 ${inputClass}`} value={include} onChange={(e) => setInclude(e.target.value)} />
+            </label>
+            <label className="text-xs text-muted">
+              No contiene
+              <input className={`mt-1 block w-36 ${inputClass}`} value={exclude} onChange={(e) => setExclude(e.target.value)} />
+            </label>
             <label className="flex items-center gap-2 pb-2 text-sm text-foreground">
               <input type="checkbox" checked={onlyPositive} onChange={(e) => setOnlyPositive(e.target.checked)} />
               Solo entradas de dinero
@@ -339,20 +436,22 @@ export function ReconciliationTool({
               />
               <Table
                 title={`Cuadran (${oneToOne.matches.length})`}
-                headers={["Fecha app", "Cobro", "Fecha banco", "Concepto banco", "Importe"]}
+                hint="Mismo importe y fecha dentro del margen. «Nombre» indica que el nombre del socio aparece en el concepto del banco; si no, revisa que sea el pago correcto."
+                headers={["Fecha app", "Cobro", "Fecha banco", "Concepto banco", "Importe", "Nombre"]}
                 rows={oneToOne.matches.map((m) => [
                   fmtDate(m.app.date),
                   m.app.label,
                   fmtDate(m.bank.date),
                   m.bank.concept,
                   eur(m.app.amount),
+                  m.nameMatch ? "✓" : "—",
                 ])}
               />
             </>
           ) : (
             <Table
               title="Totales por día"
-              hint="Si el datáfono descuenta comisión, la diferencia diaria será esa comisión."
+              hint="Los abonos del datáfono se asignan al día de las ventas que indica su concepto (ON … DDMM); si no lo traen, a su fecha menos el retraso indicado. Una diferencia pequeña y constante puede ser la comisión."
               headers={["Día", "App", "Banco/datáfono", "Diferencia"]}
               rows={daily.map((d) => [fmtDate(d.date), eur(d.app), eur(d.bank), eur(d.diff)])}
               highlight={daily.map((d) => Math.round(d.diff * 100) !== 0)}
