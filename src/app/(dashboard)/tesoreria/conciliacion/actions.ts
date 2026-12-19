@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { assertCanExport } from "@/lib/export-auth";
+import { clubSign } from "@/lib/treasury";
 
 export type BankImportItem = {
   kind: "cuota" | "alta" | "saldo" | "plazo" | "gasto";
@@ -23,12 +24,12 @@ const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "
 // - cuota: una cuota por mes (la primera con la fecha del banco y las
 //   siguientes el día 1 de cada mes), para que "cuota al día" funcione
 //   igual que si se hubieran apuntado mes a mes.
-// - alta: ingreso del club sin socio asociado (no da saldo para
+// - alta: tipo "alta" (cuenta de la asociación) sin socio asociado (no da saldo para
 //   consumiciones); el nombre queda en la descripción.
 // - saldo: ingreso a nombre del socio, que cuenta como pago de sus
 //   consumiciones.
-// - plazo: pago de un plazo de alta fraccionada; se guarda como ingreso
-//   del club (igual que un alta) y el plazo pendiente queda pagado.
+// - plazo: pago de un plazo de alta fraccionada; se guarda como alta
+//   (cuenta de la asociación) y el plazo pendiente queda pagado.
 const EXPENSE_TYPES = ["compra_ordinaria", "compra_evento", "compra_grande", "urgencia"];
 
 export async function importBankPayments(
@@ -88,7 +89,7 @@ export async function importBankPayments(
       if (!it.pendingId) return { error: `Elige el plazo pendiente de ${label}.` };
       pendingIds.push(String(it.pendingId));
       rows.push({
-        movement_type: "ingreso",
+        movement_type: "alta",
         amount,
         movement_date: it.date,
         member_id: null,
@@ -96,7 +97,7 @@ export async function importBankPayments(
       });
     } else if (it.kind === "alta") {
       rows.push({
-        movement_type: "ingreso",
+        movement_type: "alta",
         amount,
         movement_date: it.date,
         member_id: null,
@@ -192,7 +193,7 @@ export async function closeMonth(input: {
   if (error) return { error: error.message };
   const appNet = (data ?? [])
     .filter((mv) => (mv as { payment_method?: string | null }).payment_method !== "efectivo")
-    .reduce((acc, mv) => acc + (["cuota", "ingreso"].includes(mv.movement_type) ? 1 : -1) * Number(mv.amount), 0);
+    .reduce((acc, mv) => acc + clubSign(mv.movement_type) * Number(mv.amount), 0);
 
   const num = (v: number | null) => (v === null || Number.isNaN(Number(v)) ? null : Math.round(Number(v) * 100) / 100);
   const { error: insertError } = await supabase.from("treasury_closings").insert({
