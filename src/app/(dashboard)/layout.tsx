@@ -5,7 +5,6 @@ import { getDemoRole, getSessionProfile } from "@/lib/demo-context";
 import { NAV_BY_ROLE } from "@/lib/demo-role";
 import { RoleSwitcher } from "@/components/role-switcher";
 import { BottomNav } from "@/components/bottom-nav";
-import { MobilePreviewButton } from "@/components/mobile-preview";
 import { LogOutIcon, AlertIcon } from "@/components/icons";
 
 export default async function DashboardLayout({
@@ -88,7 +87,6 @@ export default async function DashboardLayout({
                 <img src={ownMember.avatar_url} alt="" className="h-9 w-9 rounded-full object-cover" />
               </Link>
             )}
-            {isRealAdmin && <MobilePreviewButton />}
             <Link
               href="/incidencias#reportar"
               aria-label="Reportar un problema"
