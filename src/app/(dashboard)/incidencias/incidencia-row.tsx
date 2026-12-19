@@ -10,6 +10,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   consumicion_incorrecta: "Consumición mal registrada",
   producto: "Producto de inventario",
   fichaje: "Fichaje / responsable de esa jornada",
+  app: "Fallo o duda de la app",
   otro: "Otro",
 };
 

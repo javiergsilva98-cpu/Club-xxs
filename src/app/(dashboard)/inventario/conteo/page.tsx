@@ -11,8 +11,7 @@ export default async function InventoryCountPage() {
   if (!COUNT_ROLES.includes(demoRole)) {
     return (
       <p className="text-sm text-muted">
-        El conteo físico no forma parte de tu rol en esta demo. Cambia a Presidente o Bodeguero
-        arriba a la derecha para verlo.
+        El conteo físico lo hacen los admin y el bodeguero.
       </p>
     );
   }

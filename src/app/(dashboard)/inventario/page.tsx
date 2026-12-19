@@ -33,11 +33,10 @@ export default async function InventarioPage() {
   const supabase = await createClient();
   const demoRole = await getDemoRole();
 
-  if (demoRole === "secretario" || demoRole === "socio") {
+  if (demoRole === "socio") {
     return (
       <p className="text-sm text-muted">
-        El inventario no forma parte de tu rol en esta demo. Cambia a Presidente, Tesorero o
-        Bodeguero arriba a la derecha para verlo.
+        El inventario lo gestionan los admin y el bodeguero.
       </p>
     );
   }

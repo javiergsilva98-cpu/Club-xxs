@@ -22,6 +22,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   consumicion_incorrecta: "Consumición mal registrada",
   producto: "Producto de inventario",
   fichaje: "Fichaje / responsable",
+  app: "Fallo de la app",
   otro: "Otro",
 };
 const ESTADOS = ["pendiente", "en_revision", "resuelta"] as const;
@@ -135,9 +136,15 @@ export default async function IncidenciasPage({
         <h1 className="text-xl font-extrabold tracking-tight text-foreground">Incidencias</h1>
       </div>
       <p className="mb-5 mt-1 text-sm text-muted">
-        Listado visible para todo el club. Cualquier socio puede reportar; presidencia, tesorería y
-        bodeguero pueden cambiar el estado o resolverlas.
+        ¿Algo roto, falta material, un pedido mal apuntado o un fallo de la app? Cuéntalo aquí. Los
+        admin y el bodeguero lo revisan y cambian el estado (pendiente, en revisión, resuelta), y
+        todo el club ve en qué punto está.
       </p>
+
+      <div id="reportar" className="mb-7 scroll-mt-24">
+        <p className="mb-2.5 text-xs font-bold uppercase tracking-wide text-muted">Reportar una incidencia</p>
+        <ReportForm memberId={currentMemberId} consumptions={consumptions} inventoryItems={inventoryItems} events={events} />
+      </div>
 
       <div className="mb-4 flex flex-wrap gap-1.5">
         <Link
@@ -183,8 +190,6 @@ export default async function IncidenciasPage({
         )}
       </div>
 
-      <p className="mb-2.5 text-xs font-bold uppercase tracking-wide text-muted">Reportar una incidencia</p>
-      <ReportForm memberId={currentMemberId} consumptions={consumptions} inventoryItems={inventoryItems} events={events} />
     </div>
   );
 }

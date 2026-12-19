@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { FEATURES } from "@/lib/features";
 
 type ActionResult = { error?: string } | void;
 
@@ -119,12 +120,14 @@ export async function markConsumption(formData: FormData): Promise<ActionResult>
   // fichaje de "Estoy en el local" de /fichaje. Esto también lo aplica
   // la política RLS de "consumptions_insert"; se repite aquí para dar un
   // mensaje claro en vez de un error genérico de base de datos.
-  const { data: activePresence } = await supabase
-    .from("presence")
-    .select("id")
-    .eq("member_id", memberId)
-    .is("checked_out_at", null)
-    .maybeSingle();
+  const { data: activePresence } = FEATURES.fichaje
+    ? await supabase
+        .from("presence")
+        .select("id")
+        .eq("member_id", memberId)
+        .is("checked_out_at", null)
+        .maybeSingle()
+    : { data: { id: "fichaje-en-pausa" } };
   if (!activePresence) {
     return { error: "No puedes pedir sin estar fichado en el local. Marca \"Estoy en el local\" en Fichaje primero." };
   }
