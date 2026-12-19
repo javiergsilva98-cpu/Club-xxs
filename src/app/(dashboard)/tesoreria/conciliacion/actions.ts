@@ -5,7 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { assertCanExport } from "@/lib/export-auth";
 
 export type BankImportItem = {
-  kind: "cuota" | "alta" | "saldo" | "plazo";
+  kind: "cuota" | "alta" | "saldo" | "plazo" | "gasto";
+  expenseType?: string | null; // solo gasto
   pendingId?: string | null; // solo plazo: pago pendiente que se salda
   memberId: string | null;
   amount: number;
@@ -28,7 +29,11 @@ const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "
 //   consumiciones.
 // - plazo: pago de un plazo de alta fraccionada; se guarda como ingreso
 //   del club (igual que un alta) y el plazo pendiente queda pagado.
-export async function importBankPayments(items: BankImportItem[]): Promise<{ error?: string; created?: number }> {
+const EXPENSE_TYPES = ["compra_ordinaria", "compra_evento", "compra_grande", "urgencia"];
+
+export async function importBankPayments(
+  items: BankImportItem[],
+): Promise<{ error?: string; created?: number; skipped?: number }> {
   const permError = await assertCanExport();
   if (permError) return { error: permError };
   if (!Array.isArray(items) || items.length === 0) return { error: "No hay nada que registrar." };
@@ -38,13 +43,26 @@ export async function importBankPayments(items: BankImportItem[]): Promise<{ err
   const pendingIds: string[] = [];
   for (const it of items) {
     const amount = Math.round(Number(it.amount) * 100) / 100;
-    if (!["cuota", "alta", "saldo", "plazo"].includes(it.kind) || !(amount > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(it.date)) {
+    const isExpense = it.kind === "gasto";
+    if (
+      !["cuota", "alta", "saldo", "plazo", "gasto"].includes(it.kind) ||
+      !(isExpense ? amount < 0 : amount > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(it.date)) {
       return { error: "Hay una línea con datos no válidos." };
     }
     const ref = String(it.ref).slice(0, 300);
     const label = String(it.label).slice(0, 200);
 
-    if (it.kind === "cuota") {
+    if (it.kind === "gasto") {
+      const type = String(it.expenseType ?? "");
+      if (!EXPENSE_TYPES.includes(type)) return { error: "Tipo de gasto no válido." };
+      rows.push({
+        movement_type: type,
+        amount: -amount,
+        movement_date: it.date,
+        member_id: null,
+        description: `${label} ${ref}`,
+      });
+    } else if (it.kind === "cuota") {
       if (!it.memberId) return { error: `Elige el socio de la cuota de ${label}.` };
       const months = Math.min(24, Math.max(1, Math.floor(Number(it.months) || 1)));
       const base = Math.floor((amount * 100) / months);
@@ -97,8 +115,39 @@ export async function importBankPayments(items: BankImportItem[]): Promise<{ err
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.from("treasury_movements").insert(rows);
-  if (error) return { error: error.message };
+
+  // No duplicar nunca: si un apunte del banco ya se registró (mismo
+  // fichero subido dos veces, dos ficheros que se solapan, doble clic,
+  // otra pestaña…), se salta. La referencia va en la descripción.
+  const { data: existing, error: existingError } = await supabase
+    .from("treasury_movements")
+    .select("description")
+    .like("description", "%[banco %");
+  if (existingError) return { error: existingError.message };
+  const existingRefs = new Set(
+    (existing ?? []).flatMap((m) => (m.description ?? "").match(/\[banco [^\]]*\]/g) ?? []),
+  );
+  const refOf = (d: unknown) => String(d ?? "").match(/\[banco [^\]]*\]/)?.[0] ?? "";
+  const skippedRefs = new Set<string>();
+  const toInsert = rows.filter((r) => {
+    const ref = refOf(r.description);
+    if (ref && existingRefs.has(ref)) {
+      skippedRefs.add(ref);
+      return false;
+    }
+    return true;
+  });
+  // Plazos cuyo apunte ya estaba registrado: no se vuelven a marcar.
+  const skippedItems = items.filter((it) => skippedRefs.has(String(it.ref).slice(0, 300)));
+  for (const it of skippedItems) {
+    const i = pendingIds.indexOf(String(it.pendingId ?? ""));
+    if (i !== -1) pendingIds.splice(i, 1);
+  }
+
+  if (toInsert.length > 0) {
+    const { error } = await supabase.from("treasury_movements").insert(toInsert);
+    if (error) return { error: error.message };
+  }
 
   if (pendingIds.length > 0) {
     const { error: pendingError } = await supabase
@@ -114,5 +163,62 @@ export async function importBankPayments(items: BankImportItem[]): Promise<{ err
 
   revalidatePath("/tesoreria");
   revalidatePath("/tesoreria/conciliacion");
-  return { created: rows.length };
+  return { created: toInsert.length, skipped: skippedItems.length };
+}
+
+// Cierre de mes. El neto de la app lo calcula el servidor (ingresos
+// menos gastos del mes, sin efectivo); el del banco y su saldo final
+// vienen del extracto que se ha subido.
+export async function closeMonth(input: {
+  month: string; // yyyy-mm
+  bankNet: number | null;
+  bankBalance: number | null;
+  note: string;
+}): Promise<{ error?: string }> {
+  const permError = await assertCanExport();
+  if (permError) return { error: permError };
+  if (!/^\d{4}-\d{2}$/.test(input.month)) return { error: "Mes no válido." };
+
+  const [y, m] = input.month.split("-").map(Number);
+  const start = `${input.month}-01`;
+  const next = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("treasury_movements")
+    .select("*")
+    .gte("movement_date", start)
+    .lt("movement_date", next);
+  if (error) return { error: error.message };
+  const appNet = (data ?? [])
+    .filter((mv) => (mv as { payment_method?: string | null }).payment_method !== "efectivo")
+    .reduce((acc, mv) => acc + (["cuota", "ingreso"].includes(mv.movement_type) ? 1 : -1) * Number(mv.amount), 0);
+
+  const num = (v: number | null) => (v === null || Number.isNaN(Number(v)) ? null : Math.round(Number(v) * 100) / 100);
+  const { error: insertError } = await supabase.from("treasury_closings").insert({
+    month: start,
+    app_net: Math.round(appNet * 100) / 100,
+    bank_net: num(input.bankNet),
+    bank_balance: num(input.bankBalance),
+    note: input.note.trim().slice(0, 300) || null,
+  });
+  if (insertError) {
+    if (insertError.code === "23505") return { error: "Ese mes ya está cerrado." };
+    return { error: insertError.message };
+  }
+  revalidatePath("/tesoreria");
+  revalidatePath("/tesoreria/conciliacion");
+  return {};
+}
+
+export async function reopenMonth(month: string): Promise<{ error?: string }> {
+  const permError = await assertCanExport();
+  if (permError) return { error: permError };
+  if (!/^\d{4}-\d{2}$/.test(month)) return { error: "Mes no válido." };
+  const supabase = await createClient();
+  const { error } = await supabase.from("treasury_closings").delete().eq("month", `${month}-01`);
+  if (error) return { error: error.message };
+  revalidatePath("/tesoreria");
+  revalidatePath("/tesoreria/conciliacion");
+  return {};
 }

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { importBankPayments, type BankImportItem } from "./actions";
+import { closeMonth, importBankPayments, reopenMonth, type BankImportItem } from "./actions";
 import { toCsv } from "@/lib/csv";
 import {
   type AppPayment,
@@ -16,6 +16,7 @@ import {
   guessColumns,
   guessHeaderRow,
   matchOneToOne,
+  monthEndBalance,
   parseCsv,
   rowsToBankRows,
 } from "@/lib/reconciliation";
@@ -55,12 +56,16 @@ export function ReconciliationTool({
   members,
   importedRefs,
   pendingPayments,
+  closings,
+  appBalance,
 }: {
   payments: AppPayment[];
   hasMethodColumn: boolean;
   members: Member[];
   importedRefs: string[];
   pendingPayments: OpenPending[];
+  closings: Closing[];
+  appBalance: number;
 }) {
   const [ignoreReversals, setIgnoreReversals] = useState(true);
   const [source, setSource] = useState<"tpv" | "banco" | "otro">("otro");
@@ -172,7 +177,8 @@ export function ReconciliationTool({
     setInclude("");
     setExclude("Comercia");
     setMode("uno");
-    setOnlyPositive(true);
+    // Entradas y cargos: los cargos casan con los gastos del libro.
+    setOnlyPositive(false);
     setMethod("todas");
   }
   // Apuntes del banco ya registrados en la app desde esta pantalla: se
@@ -188,6 +194,8 @@ export function ReconciliationTool({
     (p) =>
       !alreadyRefs.some((ref) => p.label.includes(ref)) &&
       inRange(p.date) &&
+      // El datáfono solo trae cobros: los gastos no entran en ese cruce.
+      (!(mode === "dia" || source === "tpv") || p.amount > 0) &&
       (method === "todas" || (method === "sin" ? p.method === null : p.method === method)),
   );
 
@@ -471,6 +479,15 @@ export function ReconciliationTool({
             </button>
           </div>
 
+          {source === "banco" && (
+            <MonthClosing
+              bankRows={parsed.rows}
+              payments={payments}
+              closings={closings}
+              appBalance={appBalance}
+            />
+          )}
+
           {mode === "uno" ? (
             <>
               <Table
@@ -493,7 +510,7 @@ export function ReconciliationTool({
               {source !== "tpv" && (
                 <BankImport
                   key={oneToOne.onlyBank.map(bankRef).join("|")}
-                  rows={oneToOne.onlyBank.filter((r) => r.amount > 0 && !/comercia/i.test(r.concept))}
+                  rows={oneToOne.onlyBank.filter((r) => !/comercia/i.test(r.concept))}
                   members={members}
                   pending={pendingPayments}
                 />
@@ -533,7 +550,29 @@ type Kind = BankImportItem["kind"] | "nada";
 // suggestedId: socio que propuso la app por el nombre del banco ("" si
 // no encontró ninguno claro). Si el socio elegido no coincide, la línea
 // se marca como dudosa y se pide confirmación antes de guardar.
-type Draft = { kind: Kind; memberId: string; months: number; pendingId: string; suggestedId: string };
+type Draft = {
+  kind: Kind;
+  memberId: string;
+  months: number;
+  pendingId: string;
+  suggestedId: string;
+  expenseType: ExpenseType;
+};
+type ExpenseType = "compra_ordinaria" | "compra_evento" | "compra_grande" | "urgencia";
+const EXPENSE_LABELS: Record<ExpenseType, string> = {
+  compra_ordinaria: "Compra ordinaria",
+  compra_evento: "Compra de evento",
+  compra_grande: "Compra grande",
+  urgencia: "Urgencia",
+};
+export type Closing = {
+  month: string;
+  app_net: number;
+  bank_net: number | null;
+  bank_balance: number | null;
+  note: string | null;
+  closed_at: string;
+};
 
 // Propuesta para registrar en la app lo que ha llegado por el banco y no
 // está apuntado. Tesorería revisa cada línea (socio, tipo y meses) y
@@ -549,6 +588,9 @@ function BankImport({ rows, members, pending }: { rows: BankRow[]; members: Memb
   const [drafts, setDrafts] = useState<Draft[]>(() => {
     const usedPending = new Set<string>();
     return rows.map((r) => {
+      if (r.amount < 0) {
+        return { kind: "gasto" as Kind, memberId: "", months: 1, pendingId: "", suggestedId: "", expenseType: "compra_ordinaria" as ExpenseType };
+      }
       const member = suggestMember(r.concept, members);
       // Plazo de alta fraccionada del mismo socio y mismo importe: el más
       // antiguo sin asignar.
@@ -562,7 +604,14 @@ function BankImport({ rows, members, pending }: { rows: BankRow[]; members: Memb
         : undefined;
       if (plazo) {
         usedPending.add(plazo.id);
-        return { kind: "plazo" as Kind, memberId: member!.id, months: 1, pendingId: plazo.id, suggestedId: member!.id };
+        return {
+          kind: "plazo" as Kind,
+          memberId: member!.id,
+          months: 1,
+          pendingId: plazo.id,
+          suggestedId: member!.id,
+          expenseType: "compra_ordinaria" as ExpenseType,
+        };
       }
       const months = r.amount / 25;
       const isCuota = member !== null && Number.isInteger(months) && months >= 1 && months <= 12;
@@ -572,6 +621,7 @@ function BankImport({ rows, members, pending }: { rows: BankRow[]; members: Memb
         months: isCuota ? months : 1,
         pendingId: "",
         suggestedId: member?.id ?? "",
+        expenseType: "compra_ordinaria" as ExpenseType,
       };
     });
   });
@@ -588,7 +638,7 @@ function BankImport({ rows, members, pending }: { rows: BankRow[]; members: Memb
   const plazoMember = (d: Draft) => pending.find((p) => p.id === d.pendingId)?.member_id ?? "";
   // Dudosa: la app no reconoció el nombre del banco o se eligió otro socio.
   const isDoubtful = (d: Draft) => {
-    if (d.kind === "nada" || d.kind === "alta") return false;
+    if (d.kind === "nada" || d.kind === "alta" || d.kind === "gasto") return false;
     const chosen = d.kind === "plazo" ? plazoMember(d) : d.memberId;
     return !d.suggestedId || chosen !== d.suggestedId;
   };
@@ -606,6 +656,7 @@ function BankImport({ rows, members, pending }: { rows: BankRow[]; members: Memb
     setMessage(null);
     const items: BankImportItem[] = selected.map(({ d, r }) => ({
       kind: d.kind as BankImportItem["kind"],
+      expenseType: d.kind === "gasto" ? d.expenseType : null,
       memberId: d.memberId || null,
       amount: r.amount,
       date: r.date,
@@ -621,7 +672,10 @@ function BankImport({ rows, members, pending }: { rows: BankRow[]; members: Memb
       return;
     }
     setConfirming(false);
-    setMessage(`Registrados ${result.created} movimientos.`);
+    setMessage(
+      `Registrados ${result.created} movimientos.` +
+        (result.skipped ? ` ${result.skipped} ya estaban apuntados y no se han duplicado.` : ""),
+    );
     router.refresh();
   }
 
@@ -629,7 +683,7 @@ function BankImport({ rows, members, pending }: { rows: BankRow[]; members: Memb
     <section className="rounded-[18px] border border-accent bg-card p-4">
       <p className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">Registrar en la app</p>
       <p className="mb-3 text-xs text-muted">
-        Revisa cada línea y pulsa el botón para apuntarlas en Tesorería. Una cuota de varios meses se reparte en
+        Revisa cada línea y pulsa el botón para apuntarlas en Tesorería. Los cargos se apuntan como gasto. Una cuota de varios meses se reparte en
         una cuota por mes. Un alta se guarda como ingreso del club (no da saldo para consumiciones).
       </p>
       <label className="mb-3 block text-xs text-muted">
@@ -664,13 +718,35 @@ function BankImport({ rows, members, pending }: { rows: BankRow[]; members: Memb
               <span className="w-24 text-sm text-foreground">{fmtDate(r.date)}</span>
               <span className="min-w-40 flex-1 text-sm text-foreground">{r.concept}</span>
               <span className="w-24 text-right text-sm font-semibold text-foreground">{eur(r.amount)}</span>
-              <select className={inputClass} value={d.kind} onChange={(e) => update(i, { kind: e.target.value as Kind })}>
-                <option value="cuota">Cuota</option>
-                <option value="alta">Alta</option>
-                <option value="saldo">Saldo consumiciones</option>
-                {pending.length > 0 && <option value="plazo">Plazo alta fraccionada</option>}
-                <option value="nada">No registrar</option>
-              </select>
+              {r.amount < 0 ? (
+                <>
+                  <select className={inputClass} value={d.kind} onChange={(e) => update(i, { kind: e.target.value as Kind })}>
+                    <option value="gasto">Gasto</option>
+                    <option value="nada">No registrar</option>
+                  </select>
+                  {d.kind === "gasto" && (
+                    <select
+                      className={inputClass}
+                      value={d.expenseType}
+                      onChange={(e) => update(i, { expenseType: e.target.value as ExpenseType })}
+                    >
+                      {Object.entries(EXPENSE_LABELS).map(([v, l]) => (
+                        <option key={v} value={v}>
+                          {l}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </>
+              ) : (
+                <select className={inputClass} value={d.kind} onChange={(e) => update(i, { kind: e.target.value as Kind })}>
+                  <option value="cuota">Cuota</option>
+                  <option value="alta">Alta</option>
+                  <option value="saldo">Saldo consumiciones</option>
+                  {pending.length > 0 && <option value="plazo">Plazo alta fraccionada</option>}
+                  <option value="nada">No registrar</option>
+                </select>
+              )}
               {d.kind === "plazo" && (
                 <select className={inputClass} value={d.pendingId} onChange={(e) => update(i, { pendingId: e.target.value })}>
                   <option value="">Elige plazo…</option>
@@ -750,6 +826,132 @@ function BankImport({ rows, members, pending }: { rows: BankRow[]; members: Memb
         {pendingTwice && <span className="text-xs text-warning">Hay un mismo plazo elegido dos veces.</span>}
         {message && <span className="text-sm text-foreground">{message}</span>}
       </div>
+    </section>
+  );
+}
+
+const MONTH_NAMES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+function monthLabel(ym: string) {
+  const [y, m] = ym.split("-").map(Number);
+  return `${MONTH_NAMES[m - 1]} ${y}`;
+}
+
+// Cierre de mes: compara lo que dice el banco con el libro de la app en
+// ese mes y, cuando cuadra, un admin lo cierra (la base de datos impide
+// tocar movimientos de un mes cerrado). Solo con el extracto del banco.
+function MonthClosing({
+  bankRows,
+  payments,
+  closings,
+  appBalance,
+}: {
+  bankRows: BankRow[];
+  payments: AppPayment[];
+  closings: Closing[];
+  appBalance: number;
+}) {
+  const router = useRouter();
+  const months = [...new Set(bankRows.map((r) => r.date.slice(0, 7)))].sort().reverse();
+  const [month, setMonth] = useState(months[0] ?? "");
+  const [note, setNote] = useState("");
+  const [confirmDiff, setConfirmDiff] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (!month) return null;
+  const closing = closings.find((c) => c.month.startsWith(month));
+  const bankMonth = bankRows.filter((r) => r.date.startsWith(month));
+  const bankIn = bankMonth.filter((r) => r.amount > 0).reduce((a, r) => a + r.amount, 0);
+  const bankOut = bankMonth.filter((r) => r.amount < 0).reduce((a, r) => a + r.amount, 0);
+  const bankNet = bankIn + bankOut;
+  // El efectivo nunca pasa por el banco: se deja fuera de la comparación.
+  const appMonth = payments.filter((p) => p.date.startsWith(month) && p.method !== "efectivo");
+  const appIn = appMonth.filter((p) => p.amount > 0).reduce((a, p) => a + p.amount, 0);
+  const appOut = appMonth.filter((p) => p.amount < 0).reduce((a, p) => a + p.amount, 0);
+  const appNet = appIn + appOut;
+  const diff = Math.round((bankNet - appNet) * 100) / 100;
+  const bankBalance = monthEndBalance(bankRows, month);
+  // El mes del extracto puede no venir completo (p. ej. el mes en curso).
+  const firstBankDay = bankMonth.reduce((m, r) => (r.date < m ? r.date : m), `${month}-31`);
+
+  async function onClose() {
+    if (diff !== 0 && !confirmDiff) {
+      setConfirmDiff(true);
+      return;
+    }
+    setSaving(true);
+    setMessage(null);
+    const r = await closeMonth({ month, bankNet, bankBalance, note });
+    setSaving(false);
+    setConfirmDiff(false);
+    if (r.error) setMessage(r.error);
+    else router.refresh();
+  }
+
+  async function onReopen() {
+    setSaving(true);
+    setMessage(null);
+    const r = await reopenMonth(month);
+    setSaving(false);
+    if (r.error) setMessage(r.error);
+    else router.refresh();
+  }
+
+  return (
+    <section className="rounded-[18px] border border-border bg-card p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs font-bold uppercase tracking-wide text-muted">Cierre de mes</p>
+        <select className={inputClass} value={month} onChange={(e) => { setMonth(e.target.value); setConfirmDiff(false); }}>
+          {months.map((m) => (
+            <option key={m} value={m}>
+              {monthLabel(m)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Stat label={`Banco en ${monthLabel(month)} (entradas ${eur(bankIn)} · cargos ${eur(bankOut)})`} value={eur(bankNet)} />
+        <Stat label={`App en ${monthLabel(month)} sin efectivo (ingresos ${eur(appIn)} · gastos ${eur(appOut)})`} value={eur(appNet)} />
+        <Stat label="Diferencia del mes (banco − app)" value={eur(diff)} warn={diff !== 0} />
+      </div>
+      <p className="mt-3 text-xs text-muted">
+        Saldo del banco a fin de mes: <strong>{bankBalance === null ? "—" : eur(bankBalance)}</strong> · Saldo actual
+        de la caja en la app (incluye efectivo): <strong>{eur(appBalance)}</strong>
+        {firstBankDay > `${month}-01` && ` · Ojo: el extracto empieza el ${fmtDate(firstBankDay)}, puede que falten días del mes.`}
+      </p>
+
+      {closing ? (
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-foreground">
+          <span>
+            Cerrado el {new Date(closing.closed_at).toLocaleDateString("es-ES")} (app {eur(Number(closing.app_net))}
+            {closing.bank_net !== null && ` · banco ${eur(Number(closing.bank_net))}`}){closing.note ? ` · ${closing.note}` : ""}.
+          </span>
+          <button type="button" disabled={saving} onClick={onReopen} className="text-xs font-semibold text-muted hover:text-foreground disabled:opacity-50">
+            Reabrir mes
+          </button>
+        </div>
+      ) : (
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <label className="text-xs text-muted">
+            Nota (opcional)
+            <input className={`mt-1 block w-64 ${inputClass}`} value={note} onChange={(e) => setNote(e.target.value)} />
+          </label>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onClose}
+            className="rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-foreground hover:opacity-90 disabled:opacity-50"
+          >
+            {saving ? "Guardando..." : confirmDiff ? "Cerrar igualmente" : `Cerrar ${monthLabel(month)}`}
+          </button>
+          {confirmDiff && (
+            <span className="text-xs text-warning">
+              Hay {eur(diff)} de diferencia. Si cierras, ese mes ya no se podrá tocar hasta reabrirlo.
+            </span>
+          )}
+        </div>
+      )}
+      {message && <p className="mt-2 text-sm text-red-600">{message}</p>}
     </section>
   );
 }
