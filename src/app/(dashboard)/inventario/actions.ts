@@ -5,15 +5,19 @@ import { createClient } from "@/lib/supabase/server";
 
 type ActionResult = { error?: string } | void;
 
+// El responsable de la entrada lo pone la base de datos (la ficha de
+// quien la apunta), no el formulario.
 export async function registerRestock(formData: FormData): Promise<ActionResult> {
   const inventoryItemId = formData.get("inventory_item_id") as string;
   const quantity = Number(formData.get("quantity"));
   const cost = Number(formData.get("cost") || 0);
-  const responsibleMemberId = (formData.get("responsible_member_id") as string) || null;
   const receiptPhotoUrl = (formData.get("receipt_photo_url") as string) || null;
 
-  if (!inventoryItemId || !quantity || quantity <= 0) {
-    return { error: "Indica un artículo y una cantidad válida." };
+  if (!inventoryItemId || !Number.isInteger(quantity) || quantity <= 0) {
+    return { error: "Indica un artículo y un número de unidades válido." };
+  }
+  if (Number.isNaN(cost) || cost < 0) {
+    return { error: "Indica lo que ha costado." };
   }
 
   const supabase = await createClient();
@@ -21,7 +25,6 @@ export async function registerRestock(formData: FormData): Promise<ActionResult>
     inventory_item_id: inventoryItemId,
     quantity,
     cost,
-    responsible_member_id: responsibleMemberId,
     receipt_photo_url: receiptPhotoUrl,
   });
 
@@ -30,33 +33,36 @@ export async function registerRestock(formData: FormData): Promise<ActionResult>
   }
 
   revalidatePath("/inventario");
+  revalidatePath("/consumos");
 }
 
 export async function createInventoryItem(formData: FormData): Promise<ActionResult> {
   const name = (formData.get("name") as string)?.trim();
-  const unit = (formData.get("unit") as string)?.trim() || "ud";
-  const category = formData.get("category") as string;
-  const stockMode = (formData.get("stock_mode") as string) || "unit";
+  const category = (formData.get("category") as string) || "bebida";
   const quantity = Number(formData.get("quantity"));
   const cost = Number(formData.get("cost") || 0);
-  const lowStockThreshold = Number(formData.get("low_stock_threshold") || 5);
-  const responsibleMemberId = (formData.get("responsible_member_id") as string) || null;
+  const price = Number(formData.get("price"));
+  const guestPrice = Number(formData.get("guest_price") || 0);
   const receiptPhotoUrl = (formData.get("receipt_photo_url") as string) || null;
 
-  if (!name || !category || !quantity || quantity <= 0 || !cost || cost <= 0) {
-    return { error: "Indica nombre, categoría, cantidad inicial y coste del pedido válidos." };
+  if (!name || !Number.isInteger(quantity) || quantity <= 0) {
+    return { error: "Indica el nombre del artículo y cuántas unidades entran." };
+  }
+  if (Number.isNaN(cost) || cost < 0) {
+    return { error: "Indica lo que ha costado." };
+  }
+  if (!price || price <= 0) {
+    return { error: "Indica el precio de venta para socios." };
   }
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("create_inventory_item", {
     p_name: name,
-    p_unit: unit,
     p_category: category,
-    p_stock_mode: stockMode,
     p_quantity: quantity,
     p_cost: cost,
-    p_low_stock_threshold: lowStockThreshold,
-    p_responsible_member_id: responsibleMemberId,
+    p_price: price,
+    p_guest_price: guestPrice > 0 ? guestPrice : null,
     p_receipt_photo_url: receiptPhotoUrl,
   });
 
@@ -68,6 +74,8 @@ export async function createInventoryItem(formData: FormData): Promise<ActionRes
   revalidatePath("/consumos");
 }
 
+// Margen automático pausado (2026-12-19: precios fijos). Se deja por si
+// se retoma; no se usa desde ninguna pantalla.
 export async function updateMarginSettings(formData: FormData): Promise<ActionResult> {
   const saleMargin = Number(formData.get("sale_margin_pct"));
   const guestMargin = Number(formData.get("guest_margin_pct"));

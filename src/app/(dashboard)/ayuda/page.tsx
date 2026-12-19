@@ -23,12 +23,12 @@ const SECTIONS: { title: string; steps: React.ReactNode[] }[] = [
     steps: [
       <>Toca tu nombre (puedes buscarlo arriba).</>,
       <>Escribe tu PIN.</>,
-      <>Toca el precio de lo que vas a tomar y confirma con «Sí, apuntar».</>,
+      <>Toca lo que vas a tomar.</>,
       <>
-        Si traes invitados, activa «Llevo invitados» y usa el botón «Invitado» (tiene otro precio).
+        Al tocar un producto eliges «Para mí» o «Para un invitado» (tiene otro precio). Si un invitado viene solo, puede pedir con «Soy invitado» escribiendo su nombre.
       </>,
       <>
-        Al acabar pulsa <b>Terminar</b>. Si se te olvida, la tablet vuelve sola al inicio al minuto sin tocarla.
+        Al acabar pulsa <b>Terminar</b>. Si se te olvida, la tablet vuelve sola al inicio al minuto sin tocarla o a los 3 minutos.
       </>,
     ],
   },
