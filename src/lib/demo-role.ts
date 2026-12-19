@@ -47,25 +47,29 @@ type NavItem = { href: string; label: string };
 // src/lib/features.ts.
 export const NAV_BY_ROLE: Record<ClubRole, NavItem[]> = {
   admin: [
-    { href: "/consumos", label: "Pedidos" },
-    { href: "/tesoreria", label: "Pagos" },
-    { href: "/socios", label: "Socios" },
+    { href: "/consumos", label: "Consumiciones" },
+    { href: "/tesoreria", label: "Tesorería" },
     { href: "/inventario", label: "Inventario" },
     { href: "/incidencias", label: "Incidencias" },
-    { href: "/usuarios", label: "Usuarios" },
-    { href: "/ayuda", label: "Ayuda" },
   ],
   bodeguero: [
-    { href: "/consumos", label: "Pedidos" },
-    { href: "/inventario", label: "Inventario" },
+    { href: "/consumos", label: "Consumiciones" },
     { href: "/tesoreria", label: "Mi cuenta" },
+    { href: "/inventario", label: "Inventario" },
     { href: "/incidencias", label: "Incidencias" },
-    { href: "/ayuda", label: "Ayuda" },
   ],
   socio: [
-    { href: "/consumos", label: "Pedidos" },
+    { href: "/consumos", label: "Consumiciones" },
     { href: "/tesoreria", label: "Mi cuenta" },
     { href: "/incidencias", label: "Incidencias" },
-    { href: "/ayuda", label: "Ayuda" },
   ],
 };
+
+// Gestión que solo usa un admin de vez en cuando (alta de socios, PIN,
+// cuentas): fuera del menú para que la app quede en lo básico, pero
+// accesible desde el Panel.
+export const ADMIN_TOOLS: NavItem[] = [
+  { href: "/socios", label: "Socios y PIN" },
+  { href: "/usuarios", label: "Cuentas de acceso" },
+  { href: "/tablet", label: "Vista tablet" },
+];

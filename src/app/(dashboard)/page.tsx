@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getDemoRole, getDemoMemberIdCookie } from "@/lib/demo-context";
-import { NAV_BY_ROLE } from "@/lib/demo-role";
+import { NAV_BY_ROLE, ADMIN_TOOLS } from "@/lib/demo-role";
 import { FEATURES } from "@/lib/features";
 import { closeExpiredVotes } from "./votaciones/actions";
 import { IncomingTransferBanner } from "./fichaje/incoming-transfer-banner";
@@ -40,7 +40,7 @@ const TILE_ICON: Record<string, Icon> = {
 
 const TILE_SUBTITLE: Record<string, string> = {
   "/socios": "Ficha de socios",
-  "/consumos": "Pide lo que tomes",
+  "/consumos": "Apunta lo que tomes",
   "/tesoreria": "Saldo, cuota y pagos",
   "/ayuda": "Cómo usar la app",
   "/inventario": "Stock de bodega",
@@ -345,21 +345,6 @@ export default async function DashboardHome() {
         </div>
       </div>
 
-      {demoRole === "admin" && (
-        <Link
-          href="/tablet"
-          className="mt-4 flex items-center gap-3 rounded-[18px] border border-border bg-card p-3.5 transition-colors hover:border-accent"
-        >
-          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-accent-soft">
-            <CupIcon className="h-[18px] w-[18px] text-accent" />
-          </div>
-          <div className="flex-1">
-            <p className="text-sm font-bold text-foreground">Abrir vista tablet</p>
-            <p className="text-xs text-muted">Pantalla de pedidos con nombre + PIN para la tablet del club.</p>
-          </div>
-        </Link>
-      )}
-
       {/* Quick access */}
       <p className="mb-2.5 mt-7 text-xs font-bold uppercase tracking-wide text-muted">Accesos rápidos</p>
       <div className="grid grid-cols-2 gap-2.5">
@@ -414,6 +399,30 @@ export default async function DashboardHome() {
           <p className="px-3.5 py-6 text-center text-sm text-muted">Todavía no hay nada por aquí.</p>
         )}
       </div>
+
+      {demoRole === "admin" && (
+        <>
+          <p className="mb-2.5 mt-7 text-xs font-bold uppercase tracking-wide text-muted">Gestión (admin)</p>
+          <div className="flex flex-wrap gap-2">
+            {ADMIN_TOOLS.map((t) => (
+              <Link
+                key={t.href}
+                href={t.href}
+                className="rounded-full border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground hover:border-accent"
+              >
+                {t.label}
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
+
+      <Link
+        href="/ayuda"
+        className="mt-7 flex items-center justify-center gap-1.5 text-xs font-semibold text-muted hover:text-foreground"
+      >
+        <HelpIcon className="h-4 w-4" /> ¿Cómo funciona la app?
+      </Link>
     </div>
   );
 }

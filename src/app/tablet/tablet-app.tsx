@@ -151,8 +151,8 @@ export function TabletApp({
     <div className="flex min-h-screen flex-col bg-background">
       <header className="flex items-center justify-between gap-4 border-b border-border bg-card px-6 py-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent text-base font-extrabold text-accent-foreground">
-            26
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent text-sm font-extrabold text-accent-foreground">
+            XXS
           </div>
           <div>
             <p className="text-lg font-extrabold tracking-tight text-foreground">Pedidos</p>

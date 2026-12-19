@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getDemoRole, getDemoMemberIdCookie } from "@/lib/demo-context";
 import { WalletIcon, AlertIcon, CheckIcon } from "@/components/icons";
@@ -33,9 +34,18 @@ function currentMonthStart() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
 }
 
-export default async function TesoreriaPage() {
+export default async function TesoreriaPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ vista?: string }>;
+}) {
+  const { vista } = await searchParams;
   const supabase = await createClient();
   const demoRole = await getDemoRole();
+  // Admin ve la tesorería general y, con la pestaña "Mi cuenta", la suya
+  // personal igual que un socio.
+  const canSeeGeneral = MONEY_VIEW_ROLES.includes(demoRole);
+  const showPersonal = !canSeeGeneral || vista === "personal";
 
   const [{ data: movementsData }, { data: consumptionsData }, { data: membersData }, { data: clubBalanceData }, { data: availableBalanceData }, { data: settingsData }] =
     await Promise.all([
@@ -101,7 +111,7 @@ export default async function TesoreriaPage() {
     );
   }
 
-  if (!MONEY_VIEW_ROLES.includes(demoRole)) {
+  if (showPersonal) {
     const cookieId = await getDemoMemberIdCookie();
     const currentId = members.find((m) => m.id === cookieId)?.id ?? members[0]?.id ?? "";
 
@@ -138,7 +148,10 @@ export default async function TesoreriaPage() {
 
     return (
       <div>
-        <h1 className="mb-5 text-xl font-extrabold tracking-tight text-foreground">Tesorería</h1>
+        <h1 className="mb-3 text-xl font-extrabold tracking-tight text-foreground">
+          {canSeeGeneral ? "Tesorería" : "Mi cuenta"}
+        </h1>
+        {canSeeGeneral && <TreasuryTabs personal />}
 
         <div className="rounded-[18px] border border-border bg-card p-4">
           <div className="flex items-center justify-between">
@@ -225,7 +238,10 @@ export default async function TesoreriaPage() {
   return (
     <div>
       <div className="mb-5 flex items-center justify-between">
-        <h1 className="text-xl font-extrabold tracking-tight text-foreground">Tesorería</h1>
+        <div>
+          <h1 className="mb-3 text-xl font-extrabold tracking-tight text-foreground">Tesorería</h1>
+          <TreasuryTabs personal={false} />
+        </div>
         {TREASURY_MANAGE_ROLES.includes(demoRole) && (
           <div className="flex gap-2">
             <ExportLink href="/api/export/movimientos" label="Movimientos" />
@@ -353,6 +369,22 @@ function BreakdownCard({ label, value }: { label: string; value: number }) {
     <div className="rounded-[18px] border border-border bg-card p-3.5">
       <p className="text-xs text-muted">{label}</p>
       <p className={`mt-1 text-base font-bold ${value < 0 ? "text-warning" : "text-foreground"}`}>{eur(value)}</p>
+    </div>
+  );
+}
+
+function TreasuryTabs({ personal }: { personal: boolean }) {
+  const base = "rounded-full border px-3.5 py-1.5 text-xs font-semibold";
+  const on = "border-accent bg-accent-soft text-accent";
+  const off = "border-border bg-card text-muted hover:text-foreground";
+  return (
+    <div className="mb-5 flex gap-2">
+      <Link href="/tesoreria" className={`${base} ${personal ? off : on}`}>
+        General del club
+      </Link>
+      <Link href="/tesoreria?vista=personal" className={`${base} ${personal ? on : off}`}>
+        Mi cuenta
+      </Link>
     </div>
   );
 }

@@ -71,15 +71,15 @@ export default async function DashboardLayout({
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="flex h-10 w-10 items-center justify-center rounded-2xl bg-accent-soft text-sm font-extrabold text-accent"
+              className="flex h-10 w-10 items-center justify-center rounded-2xl bg-accent-soft text-[11px] font-extrabold text-accent"
             >
-              26
+              XXS
             </Link>
             <div>
               <Link href="/perfil" className="text-xs font-medium text-muted hover:text-foreground">
                 Hola, {displayName}
               </Link>
-              <p className="text-base font-bold tracking-tight text-foreground">CLUB 26</p>
+              <p className="text-base font-bold tracking-tight text-foreground">Club XXS</p>
             </div>
           </div>
 

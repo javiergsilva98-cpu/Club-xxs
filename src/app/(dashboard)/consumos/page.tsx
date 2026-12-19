@@ -108,7 +108,7 @@ export default async function ConsumosPage() {
     <div>
       <div className="mb-5 flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-extrabold tracking-tight text-foreground">Pedidos</h1>
+          <h1 className="text-xl font-extrabold tracking-tight text-foreground">Consumiciones</h1>
           <p className="text-sm text-muted">Toca para pedir lo que tomes</p>
         </div>
         {EXPORT_ROLES.includes(demoRole) && <ExportLink href="/api/export/consumos" label="Exportar" />}

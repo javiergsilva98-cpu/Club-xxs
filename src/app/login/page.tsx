@@ -32,11 +32,11 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-[radial-gradient(ellipse_at_top,var(--accent-soft),var(--background)_60%)] px-4">
       <div className="w-full max-w-sm rounded-[28px] border border-border bg-card p-8 shadow-[0_24px_48px_-24px_rgba(28,27,31,0.25)]">
         <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent text-lg font-extrabold text-accent-foreground shadow-[0_10px_20px_-10px_var(--color-accent)]">
-            26
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-accent text-sm font-extrabold text-accent-foreground shadow-[0_10px_20px_-10px_var(--color-accent)]">
+            XXS
           </div>
           <div>
-            <h1 className="text-lg font-extrabold tracking-tight text-foreground">CLUB 26</h1>
+            <h1 className="text-lg font-extrabold tracking-tight text-foreground">Club XXS</h1>
             <p className="text-sm text-muted">Inicia sesión para entrar</p>
           </div>
         </div>
