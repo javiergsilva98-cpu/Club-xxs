@@ -21,6 +21,7 @@ import {
   rowsToBankRows,
 } from "@/lib/reconciliation";
 import { readXls } from "@/lib/xls";
+import { readXlsx } from "@/lib/xlsx";
 
 const METHOD_LABELS: Record<string, string> = {
   efectivo: "Efectivo",
@@ -102,7 +103,8 @@ export function ReconciliationTool({
         // Excel 97-2003 (.xls): la descarga gratuita del banco.
         rows = readXls(buf);
       } else if (head[0] === 0x50 && head[1] === 0x4b) {
-        throw new Error("Este es un Excel moderno (.xlsx). Ábrelo y guárdalo como .xls (Excel 97-2003) o CSV.");
+        // Excel moderno (.xlsx), p. ej. si se abre y se vuelve a guardar.
+        rows = await readXlsx(buf);
       } else {
         let text = new TextDecoder("utf-8").decode(buf);
         if (text.includes("\uFFFD")) text = new TextDecoder("windows-1252").decode(buf);
@@ -310,11 +312,11 @@ export function ReconciliationTool({
             <input
               key={kind}
               type="file"
-              accept=".xls,.csv,.txt,text/csv,application/vnd.ms-excel"
+              accept=".xls,.xlsx,.csv,.txt,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
               onChange={(e) => onFile(e.target.files?.[0])}
               className="block w-full text-sm text-foreground file:mr-3 file:rounded-xl file:border-0 file:bg-accent file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent-foreground"
             />
-            <p className="mt-2 text-xs text-muted">Sube el fichero tal cual lo descargas (.xls) o un CSV.</p>
+            <p className="mt-2 text-xs text-muted">Sube el fichero tal cual lo descargas (.xls), o un .xlsx o CSV.</p>
           </div>
         )}
         {fileError && <p className="mt-2 text-sm text-warning">{fileError}</p>}
