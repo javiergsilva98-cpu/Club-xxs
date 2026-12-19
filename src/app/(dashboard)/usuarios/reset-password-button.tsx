@@ -24,7 +24,7 @@ export function ResetPasswordButton({ profileId, email }: { profileId: string; e
   async function handleCopy() {
     if (!result?.password) return;
     const url = typeof window !== "undefined" ? window.location.origin : "";
-    const message = `Tu contraseña de CLUB 26 se ha restablecido.
+    const message = `Tu contraseña de Club XXS se ha restablecido.
 
 Entra en ${url} con tu usuario: ${email} y tu contraseña: ${result.password}.
 

@@ -2,33 +2,46 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { FEATURES } from "@/lib/features";
 
 type ActionResult = { error?: string } | void;
+
+// Precios fijos (2026-12-19): los pone a mano un admin o el bodeguero.
+// El de invitado, si se deja vacío, es igual que el de socio.
+function readPrices(formData: FormData): { price: number; guest_price: number } | { error: string } {
+  const price = Number(formData.get("price"));
+  const guestRaw = formData.get("guest_price");
+  const guest = guestRaw === null || guestRaw === "" ? price : Number(guestRaw);
+  if (!price || Number.isNaN(price) || price <= 0) {
+    return { error: "Indica el precio de venta para socios." };
+  }
+  if (Number.isNaN(guest) || guest < 0) {
+    return { error: "El precio de invitado no es válido." };
+  }
+  return { price: Math.round(price * 100) / 100, guest_price: Math.round((guest || price) * 100) / 100 };
+}
 
 export async function createMenuItem(formData: FormData): Promise<ActionResult> {
   const name = (formData.get("name") as string)?.trim();
   const category = formData.get("category") as string;
   const inventoryItemId = formData.get("inventory_item_id") as string;
   const stockMode = (formData.get("stock_mode") as string) || "unit";
+  const prices = readPrices(formData);
 
   if (!name || !category || !inventoryItemId) {
-    return { error: "Indica nombre, categoría y el artículo de bodega vinculado (el precio se calcula solo)." };
+    return { error: "Indica nombre, categoría y el artículo de bodega vinculado." };
+  }
+  if ("error" in prices) {
+    return prices;
   }
 
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const { error } = await supabase
     .from("menu_items")
-    .insert({ name, category, price: 0, inventory_item_id: inventoryItemId, stock_mode: stockMode })
-    .select("id")
-    .single();
+    .insert({ name, category, ...prices, inventory_item_id: inventoryItemId, stock_mode: stockMode });
 
-  if (error || !data) {
-    return { error: error?.message ?? "No se pudo crear el artículo." };
-  }
-
-  const { error: priceError } = await supabase.rpc("set_menu_item_price_from_cost", { p_menu_item_id: data.id });
-  if (priceError) {
-    return { error: priceError.message };
+  if (error) {
+    return { error: error.message };
   }
 
   revalidatePath("/consumos");
@@ -41,24 +54,23 @@ export async function updateMenuItem(formData: FormData): Promise<ActionResult> 
   const category = formData.get("category") as string;
   const inventoryItemId = formData.get("inventory_item_id") as string;
   const stockMode = (formData.get("stock_mode") as string) || "unit";
+  const prices = readPrices(formData);
 
   if (!id || !name || !category || !inventoryItemId) {
-    return { error: "Indica nombre, categoría y el artículo de bodega vinculado (el precio se calcula solo)." };
+    return { error: "Indica nombre, categoría y el artículo de bodega vinculado." };
+  }
+  if ("error" in prices) {
+    return prices;
   }
 
   const supabase = await createClient();
   const { error } = await supabase
     .from("menu_items")
-    .update({ name, category, inventory_item_id: inventoryItemId, stock_mode: stockMode })
+    .update({ name, category, ...prices, inventory_item_id: inventoryItemId, stock_mode: stockMode })
     .eq("id", id);
 
   if (error) {
     return { error: error.message };
-  }
-
-  const { error: priceError } = await supabase.rpc("set_menu_item_price_from_cost", { p_menu_item_id: id });
-  if (priceError) {
-    return { error: priceError.message };
   }
 
   revalidatePath("/consumos");
@@ -119,12 +131,14 @@ export async function markConsumption(formData: FormData): Promise<ActionResult>
   // fichaje de "Estoy en el local" de /fichaje. Esto también lo aplica
   // la política RLS de "consumptions_insert"; se repite aquí para dar un
   // mensaje claro en vez de un error genérico de base de datos.
-  const { data: activePresence } = await supabase
-    .from("presence")
-    .select("id")
-    .eq("member_id", memberId)
-    .is("checked_out_at", null)
-    .maybeSingle();
+  const { data: activePresence } = FEATURES.fichaje
+    ? await supabase
+        .from("presence")
+        .select("id")
+        .eq("member_id", memberId)
+        .is("checked_out_at", null)
+        .maybeSingle()
+    : { data: { id: "fichaje-en-pausa" } };
   if (!activePresence) {
     return { error: "No puedes pedir sin estar fichado en el local. Marca \"Estoy en el local\" en Fichaje primero." };
   }

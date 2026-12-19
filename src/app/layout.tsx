@@ -9,8 +9,8 @@ const jakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "CLUB 26",
-  description: "App interna de CLUB 26, construida con Next.js, Supabase y Vercel",
+  title: "Club XXS",
+  description: "App interna de Club XXS, construida con Next.js, Supabase y Vercel",
 };
 
 export const viewport: Viewport = {

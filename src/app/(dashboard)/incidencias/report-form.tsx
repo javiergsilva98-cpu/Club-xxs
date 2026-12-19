@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { reportIncidencia } from "./actions";
+import { FEATURES } from "@/lib/features";
 
 const CATEGORY_LABELS: Record<string, string> = {
   rotura: "Algo roto",
@@ -10,6 +11,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   consumicion_incorrecta: "Consumición mal registrada",
   producto: "Producto de inventario",
   fichaje: "Fichaje / responsable de esa jornada",
+  app: "Fallo o duda de la app",
   otro: "Otro",
 };
 
@@ -27,6 +29,7 @@ export function ReportForm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [ambito, setAmbito] = useState<"app" | "club">("club");
   const [categoria, setCategoria] = useState("otro");
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -46,11 +49,40 @@ export function ReportForm({
           return;
         }
         formRef.current?.reset();
+        setAmbito("club");
         setCategoria("otro");
         setSaved(true);
         setTimeout(() => setSaved(false), 2000);
       }}
     >
+      <div>
+        <label className="mb-1 block text-xs text-muted">¿Sobre qué es?</label>
+        <div className="grid grid-cols-2 gap-2">
+          {(
+            [
+              ["club", "El club"],
+              ["app", "La app"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => {
+                setAmbito(value);
+                setCategoria(value === "app" ? "app" : "otro");
+              }}
+              aria-pressed={ambito === value}
+              className={`rounded-xl border px-3 py-2.5 text-sm font-semibold ${
+                ambito === value ? "border-accent bg-accent-soft text-accent" : "border-border text-muted"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {ambito === "app" && <input type="hidden" name="categoria" value="app" />}
+      {ambito === "club" && (
       <div>
         <label className="mb-1 block text-xs text-muted">Categoría</label>
         <select
@@ -59,13 +91,16 @@ export function ReportForm({
           onChange={(e) => setCategoria(e.target.value)}
           className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-accent"
         >
-          {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
+          {Object.entries(CATEGORY_LABELS)
+            .filter(([value]) => value !== "app" && (FEATURES.fichaje || value !== "fichaje"))
+            .map(([value, label]) => (
             <option key={value} value={value}>
               {label}
             </option>
-          ))}
+            ))}
         </select>
       </div>
+      )}
       <div>
         <label className="mb-1 block text-xs text-muted">Descripción</label>
         <textarea

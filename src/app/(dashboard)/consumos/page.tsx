@@ -7,6 +7,7 @@ import { MenuItemRow } from "./menu-item-row";
 import { GuestModeBoard } from "./guest-mode-board";
 import { IncidentButton } from "./incident-button";
 import { KeyIcon } from "@/components/icons";
+import { FEATURES } from "@/lib/features";
 import { MENU_MANAGE_ROLES, EXPORT_ROLES, FULL_HISTORY_ROLES } from "@/lib/permissions";
 
 // El historial completo (todas las consumiciones, sin límite bajo) solo
@@ -65,7 +66,7 @@ export default async function ConsumosPage() {
   const allMenu = allMenuData ?? [];
   const inventoryItems = inventoryItemsData ?? [];
 
-  const [{ data: historyData }, { data: clubHistoryData }, { data: activePresence }] = await Promise.all([
+  const [{ data: historyData }, { data: clubHistoryData }, { data: activePresence }, { data: guestData }] = await Promise.all([
     supabase
       .from("consumptions")
       .select("id, quantity, unit_price, is_guest, consumed_at, menu_items(name)")
@@ -78,12 +79,28 @@ export default async function ConsumosPage() {
       .order("consumed_at", { ascending: false })
       .limit(isFullHistory ? 30 : TRANSPARENCY_LIMIT),
     supabase.from("presence").select("id").eq("member_id", currentId).is("checked_out_at", null).maybeSingle(),
+    // Invitados que vienen solos y piden en la tablet (migración 0034).
+    demoRole === "admin"
+      ? supabase
+          .from("guest_consumptions")
+          .select("id, guest_name, unit_price, consumed_at, menu_items(name)")
+          .order("consumed_at", { ascending: false })
+          .limit(30)
+      : Promise.resolve({ data: null }),
   ]);
+  const guestOrders = (guestData ?? []) as unknown as Array<{
+    id: string;
+    guest_name: string;
+    unit_price: number;
+    consumed_at: string;
+    menu_items: { name: string } | null;
+  }>;
   // No se puede pedir sin estar fichado en el local (mismo fichaje de
   // "Estoy en el local" de /fichaje) — se aplica también en el servidor
   // (markConsumption) y en la política RLS, esto es solo para no
   // mostrar siquiera el botón de pedir si ya sabemos que va a fallar.
-  const isCheckedIn = !!activePresence;
+  // Con el fichaje en pausa (src/lib/features.ts) se puede pedir siempre.
+  const isCheckedIn = !FEATURES.fichaje || !!activePresence;
   const history = (historyData ?? []) as unknown as Array<{
     id: string;
     quantity: number;
@@ -165,12 +182,33 @@ export default async function ConsumosPage() {
         reporterMemberId={currentId}
       />
 
+      {demoRole === "admin" && guestData !== null && (
+        <>
+          <p className="mb-2.5 mt-7 text-xs font-bold uppercase tracking-wide text-muted">Invitados sin socio (tablet)</p>
+          <p className="mb-3 text-xs text-muted">
+            Pedidos de invitados que han venido solos y se han apuntado con su nombre, a precio de invitado.
+          </p>
+          <HistoryTable
+            rows={guestOrders.map((g) => ({
+              id: g.id,
+              date: g.consumed_at,
+              member: g.guest_name,
+              item: g.menu_items?.name ?? "—",
+              quantity: 1,
+              total: Number(g.unit_price),
+              isGuest: true,
+            }))}
+            reporterMemberId=""
+          />
+        </>
+      )}
+
       {canManageMenu && (
         <>
           <p className="mb-2.5 mt-7 text-xs font-bold uppercase tracking-wide text-muted">Carta</p>
           <p className="mb-3 text-xs text-muted">
-            Vincula cada artículo a un artículo de bodega para que marcar un consumo descuente stock
-            automáticamente. &quot;Compartido&quot; es para lo que se abre y se reparte entre varios
+            Los precios son fijos: cámbialos aquí cuando haga falta. Vincula cada artículo a uno de bodega para que
+            marcar un consumo descuente stock. &quot;Compartido&quot; es para lo que se abre y se reparte entre varios
             socios (una botella): se reparte el coste y se descuenta 1 sola unidad.
           </p>
           <div className="mb-3 overflow-hidden rounded-[18px] border border-border bg-card">
@@ -178,7 +216,7 @@ export default async function ConsumosPage() {
               <MenuItemRow key={item.id} item={item} isLast={idx === allMenu.length - 1} inventoryItems={inventoryItems} />
             ))}
             {allMenu.length === 0 && (
-              <p className="px-3.5 py-6 text-center text-sm text-muted">Todavía no hay artículos en la carta.</p>
+              <p className="px-3.5 py-6 text-center text-sm text-muted">Todavía no hay artículos en la carta. Se crean desde Inventario al dar de alta un artículo de bodega.</p>
             )}
           </div>
           <MenuItemForm inventoryItems={inventoryItems} />

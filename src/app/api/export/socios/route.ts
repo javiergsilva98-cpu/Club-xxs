@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { assertCanExport } from "@/lib/export-auth";
 import { toCsv, csvResponse } from "@/lib/csv";
-import { CLUB_ROLE_LABELS, type ClubRole } from "@/lib/demo-role";
+import { roleLabel } from "@/lib/demo-role";
 
 export async function GET() {
   const permError = await assertCanExport();
@@ -28,7 +28,7 @@ export async function GET() {
   const paidIds = new Set((cuotas ?? []).map((c) => c.member_id));
   const rows = (members ?? []).map((m) => [
     m.full_name,
-    CLUB_ROLE_LABELS[m.club_role as ClubRole] ?? m.club_role,
+    roleLabel(m.club_role),
     m.status,
     m.key_number ?? "",
     m.joined_at,

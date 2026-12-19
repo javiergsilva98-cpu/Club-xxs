@@ -102,7 +102,7 @@ export function MobilePreviewButton() {
               <iframe
                 key={pathname}
                 src={pathname}
-                title="Vista previa móvil de CLUB 26"
+                title="Vista previa móvil de Club XXS"
                 className="h-full w-full border-0"
                 onLoad={() => {
                   setLoaded(true);

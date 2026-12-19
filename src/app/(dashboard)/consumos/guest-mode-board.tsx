@@ -34,6 +34,17 @@ export function GuestModeBoard({
 }) {
   const [guestMode, setGuestMode] = useState(false);
 
+  if (bebidas.length === 0 && aperitivos.length === 0) {
+    return (
+      <div className="mb-6 rounded-[18px] border border-dashed border-border bg-card p-6 text-center">
+        <p className="text-base font-bold text-foreground">La carta estará disponible muy pronto</p>
+        <p className="mt-1 text-sm text-muted">
+          Todavía no hay productos para pedir. Cuando la bodega tenga stock, aparecerán aquí.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div>
       <button

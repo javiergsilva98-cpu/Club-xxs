@@ -1,6 +1,6 @@
-# CLUB 26
+# Club XXS
 
-App interna de **CLUB 26**, asociación gastronómica y cultural en Maello
+App interna de **Club XXS**, asociación gastronómica y cultural en Maello
 (Ávila). No es un SaaS multi-cliente: es la herramienta de gestión de un
 único club de socios.
 
@@ -9,6 +9,32 @@ App interna de **CLUB 26**, asociación gastronómica y cultural en Maello
 - **Next.js 16** (App Router, TypeScript, Tailwind CSS)
 - **Supabase**: base de datos Postgres, autenticación y Row Level Security
 - **Vercel**: hosting y despliegue continuo desde GitHub
+
+## Lanzamiento (diciembre 2026)
+
+Para el lanzamiento la app se ha simplificado:
+
+- **Roles**: solo **Admin** (acceso total), **Bodeguero** (bodega y carta) y
+  **Socio**. Los antiguos presidente / vicepresidente / tesorero pasan a
+  admin y secretario a socio (migración `0031_lanzamiento.sql`; mientras
+  no se aplique, el código ya los trata así).
+- **Menú mínimo**: socio → Consumiciones, Mi cuenta (tesorería personal) e
+  Incidencias; bodeguero → lo mismo + Inventario; admin → Consumiciones,
+  Tesorería (general + pestaña "Mi cuenta"), Inventario e Incidencias.
+  Socios/PIN, Cuentas de acceso, Vista tablet y Ayuda están fuera del menú
+  pero accesibles desde el Panel. Calendario, votaciones, fichaje, documentación y auditoría
+  están **en pausa** (`src/lib/features.ts`): no salen en el menú y sus
+  URLs redirigen al Panel. Pedir ya no exige fichaje.
+- **Vista tablet** (`/tablet`): el socio toca su nombre, mete su PIN de 4
+  números y pide. Se vuelve sola al inicio tras 1 minuto sin tocarla. Una
+  cuenta con rol Socio sin ficha vinculada entra siempre aquí. El PIN se
+  crea en Mi perfil o, para socios sin cuenta, lo crea un admin en Socios.
+- **Incidencias**: botón ⚠ en la cabecera para reportar desde cualquier
+  pantalla, con categoría nueva "Fallo de la app".
+- **Ayuda** (`/ayuda`): instrucciones básicas para socios.
+
+Lo que sigue más abajo describe todas las fases originales, incluidas
+las secciones que ahora están en pausa.
 
 ## Roles del club
 

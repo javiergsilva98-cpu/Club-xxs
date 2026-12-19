@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getDemoRole, getDemoMemberIdCookie } from "@/lib/demo-context";
-import { CLUB_ROLE_LABELS, type ClubRole } from "@/lib/demo-role";
+import { roleLabel } from "@/lib/demo-role";
+import { PinForm } from "@/components/pin-form";
 import { ExportLink } from "@/components/export-link";
 import { SubmitButton } from "@/components/submit-button";
 import { MemberForm } from "./member-form";
@@ -37,8 +38,7 @@ export default async function SociosPage() {
   if (demoRole === "bodeguero") {
     return (
       <p className="text-sm text-muted">
-        La ficha de socios no forma parte del rol de bodeguero en esta demo. Cambia a Presidente,
-        Secretario o Tesorero arriba a la derecha para verla.
+        La ficha de socios solo la gestionan los admin.
       </p>
     );
   }
@@ -70,7 +70,7 @@ export default async function SociosPage() {
 
   // Secretario (Fase 10: rol pendiente de definir del todo) se trata
   // como un socio normal en esta pantalla — solo ve su propia ficha.
-  if (demoRole === "socio" || demoRole === "secretario") {
+  if (demoRole === "socio") {
     const cookieId = await getDemoMemberIdCookie();
     const me = rows.find((m) => m.id === cookieId) ?? rows.filter((m) => m.club_role === "socio")[0];
 
@@ -90,7 +90,7 @@ export default async function SociosPage() {
               </div>
               <div>
                 <p className="text-base font-bold text-foreground">{me.full_name}</p>
-                <p className="text-sm text-muted">{CLUB_ROLE_LABELS[me.club_role as ClubRole]}</p>
+                <p className="text-sm text-muted">{roleLabel(me.club_role)}</p>
               </div>
             </div>
             <div className="mt-5 divide-y divide-border border-t border-border">
@@ -107,7 +107,7 @@ export default async function SociosPage() {
             </div>
           </div>
         ) : (
-          <p className="text-sm text-muted">No hay socios de ejemplo todavía.</p>
+          <p className="text-sm text-muted">Todavía no hay socios.</p>
         )}
       </div>
     );
@@ -115,11 +115,31 @@ export default async function SociosPage() {
 
   const canManage = MEMBER_MANAGE_ROLES.includes(demoRole);
 
+  // PIN de la tablet: quién lo tiene ya. Si la migración 0031 aún no está
+  // aplicada la función no existe y se oculta la sección.
+  const { data: pinData, error: pinError } = canManage
+    ? await supabase.rpc("tablet_members")
+    : { data: null, error: null };
+  const pinById = new Map(
+    ((pinData ?? []) as { id: string; has_pin: boolean }[]).map((p) => [p.id, p.has_pin]),
+  );
+  const showPins = canManage && !pinError && pinData !== null;
+
   return (
     <div>
       <div className="mb-5 flex items-center justify-between">
         <h1 className="text-xl font-extrabold tracking-tight text-foreground">Socios</h1>
-        {EXPORT_ROLES.includes(demoRole) && <ExportLink href="/api/export/socios" label="Exportar" />}
+        <div className="flex items-center gap-3">
+          {EXPORT_ROLES.includes(demoRole) && <ExportLink href="/api/export/socios" label="Exportar" />}
+          {ACCOUNT_CREATE_ROLES.includes(demoRole) && (
+            <a
+              href="#alta"
+              className="rounded-full bg-accent px-3.5 py-2 text-xs font-bold text-accent-foreground"
+            >
+              + Dar de alta
+            </a>
+          )}
+        </div>
       </div>
       <div className="mb-7 overflow-hidden rounded-[18px] border border-border bg-card">
         {rows.map((m, idx) => (
@@ -133,7 +153,7 @@ export default async function SociosPage() {
             <div className="flex-1">
               <p className="text-sm font-semibold text-foreground">{m.full_name}</p>
               <p className="text-xs capitalize text-muted">
-                {CLUB_ROLE_LABELS[m.club_role as ClubRole]} · {m.status}
+                {roleLabel(m.club_role)} · {m.status}
                 {m.key_number ? ` · llave ${m.key_number}` : ""}
               </p>
             </div>
@@ -164,13 +184,35 @@ export default async function SociosPage() {
           </div>
         ))}
         {rows.length === 0 && (
-          <p className="px-3.5 py-6 text-center text-sm text-muted">No hay socios de ejemplo todavía.</p>
+          <p className="px-3.5 py-6 text-center text-sm text-muted">Todavía no hay socios.</p>
         )}
       </div>
 
+      {showPins && (
+        <>
+          <p className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">PIN de la tablet</p>
+          <p className="mb-2.5 text-xs text-muted">
+            Cada socio necesita un PIN de 4 números para pedir en la tablet. Quien tiene cuenta puede
+            crearlo en Mi perfil; para el resto, créalo aquí y díselo en persona.
+          </p>
+          <div className="mb-7 overflow-hidden rounded-[18px] border border-border bg-card">
+            {rows
+              .filter((m) => m.status === "activo")
+              .map((m, idx, arr) => (
+                <div key={m.id} className={`px-3.5 py-3 ${idx !== arr.length - 1 ? "border-b border-border" : ""}`}>
+                  <PinForm memberId={m.id} hasPin={pinById.get(m.id) === true} title={m.full_name} compact />
+                </div>
+              ))}
+          </div>
+        </>
+      )}
+
       {ACCOUNT_CREATE_ROLES.includes(demoRole) && (
         <>
-          <p className="mb-2.5 text-xs font-bold uppercase tracking-wide text-muted">Dar de alta un socio</p>
+          <p id="alta" className="mb-1 scroll-mt-24 text-xs font-bold uppercase tracking-wide text-muted">Dar de alta un socio</p>
+          <p className="mb-2.5 text-xs text-muted">
+            Crea la ficha y su cuenta de acceso a la vez. Te da una contraseña provisional y un mensaje para enviárselo; tendrá que cambiarla al entrar.
+          </p>
           <MemberForm suggestedKeyNumber={nextKeyNumber(rows)} inviterName={inviterName} />
         </>
       )}

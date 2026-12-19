@@ -12,6 +12,7 @@ const CATEGORIES = [
   "consumicion_incorrecta",
   "producto",
   "fichaje",
+  "app",
   "otro",
 ] as const;
 

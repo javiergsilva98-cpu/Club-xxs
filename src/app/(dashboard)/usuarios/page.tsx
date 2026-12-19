@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { getDemoRole } from "@/lib/demo-context";
-import { CLUB_ROLE_LABELS } from "@/lib/demo-role";
+import { CLUB_ROLE_LABELS, normalizeRole } from "@/lib/demo-role";
 import { SubmitButton } from "@/components/submit-button";
 import { UserForm } from "./user-form";
 import { ResetPasswordButton } from "./reset-password-button";
@@ -22,8 +22,7 @@ export default async function UsuariosPage() {
   if (!USER_MANAGE_ROLES.includes(demoRole)) {
     return (
       <p className="text-sm text-muted">
-        La gestión de usuarios es cosa de admin y presidencia. Cambia de rol arriba a la derecha
-        para verla.
+        La gestión de usuarios es cosa de los admin.
       </p>
     );
   }
@@ -71,7 +70,7 @@ export default async function UsuariosPage() {
             </div>
             <select
               name="role"
-              defaultValue={p.role}
+              defaultValue={normalizeRole(p.role)}
               className="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-accent"
             >
               {Object.entries(CLUB_ROLE_LABELS).map(([role, label]) => (

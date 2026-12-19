@@ -1,13 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getDemoRole, getDemoMemberIdCookie } from "@/lib/demo-context";
+import { getDemoRole, getSessionProfile } from "@/lib/demo-context";
 import { NAV_BY_ROLE } from "@/lib/demo-role";
 import { RoleSwitcher } from "@/components/role-switcher";
-import { MemberSwitcher } from "@/components/member-switcher";
 import { BottomNav } from "@/components/bottom-nav";
-import { MobilePreviewButton } from "@/components/mobile-preview";
-import { LogOutIcon } from "@/components/icons";
+import { LogOutIcon, AlertIcon } from "@/components/icons";
 
 export default async function DashboardLayout({
   children,
@@ -25,36 +23,32 @@ export default async function DashboardLayout({
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("must_change_password, member_id")
+    .select("must_change_password, member_id, role")
     .eq("id", user.id)
     .single();
   if (profile?.must_change_password) {
     redirect("/cambiar-password");
   }
 
+  // Cuenta de la tablet del club (rol socio sin ficha de socio vinculada):
+  // solo tiene sentido la vista tablet, así que se manda siempre allí.
+  const session = await getSessionProfile();
+  if (session.role === "socio" && !profile?.member_id) {
+    redirect("/tablet");
+  }
+  const isRealAdmin = session.role === "admin";
+
   const { data: ownMember } = profile?.member_id
-    ? await supabase.from("members").select("avatar_url").eq("id", profile.member_id).single()
+    ? await supabase.from("members").select("avatar_url, full_name").eq("id", profile.member_id).single()
     : { data: null };
 
   const demoRole = await getDemoRole();
   const navItems = NAV_BY_ROLE[demoRole];
   const mobileNavItems = [{ href: "/", label: "Panel" }, ...navItems];
-  const firstName = (user.email ?? "").split("@")[0];
+  // Nombre de la ficha de socio si la hay; si no, lo que va delante del @.
+  const firstName = ownMember?.full_name?.split(" ")[0] ?? (user.email ?? "").split("@")[0];
   const displayName = firstName.charAt(0).toUpperCase() + firstName.slice(1);
 
-  let socios: { id: string; full_name: string }[] = [];
-  let currentMemberId = "";
-  if (demoRole === "socio") {
-    const { data } = await supabase
-      .from("members")
-      .select("id, full_name")
-      .eq("club_role", "socio")
-      .eq("status", "activo")
-      .order("full_name");
-    socios = data ?? [];
-    const cookieId = await getDemoMemberIdCookie();
-    currentMemberId = socios.find((m) => m.id === cookieId)?.id ?? socios[0]?.id ?? "";
-  }
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -63,15 +57,14 @@ export default async function DashboardLayout({
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="flex h-10 w-10 items-center justify-center rounded-2xl bg-accent-soft text-sm font-extrabold text-accent"
+              className="flex h-10 w-10 items-center justify-center rounded-2xl bg-accent-soft text-[11px] font-extrabold text-accent"
             >
-              26
+              XXS
             </Link>
             <div>
-              <Link href="/perfil" className="text-xs font-medium text-muted hover:text-foreground">
+              <Link href="/perfil" className="text-sm font-semibold text-foreground hover:text-accent">
                 Hola, {displayName}
               </Link>
-              <p className="text-base font-bold tracking-tight text-foreground">CLUB 26</p>
             </div>
           </div>
 
@@ -88,17 +81,21 @@ export default async function DashboardLayout({
           </nav>
 
           <div className="flex items-center gap-2">
-            {demoRole === "socio" && socios.length > 0 && (
-              <MemberSwitcher members={socios} current={currentMemberId} />
-            )}
             {ownMember?.avatar_url && (
               <Link href="/perfil" className="hidden sm:block" aria-label="Mi perfil">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={ownMember.avatar_url} alt="" className="h-9 w-9 rounded-full object-cover" />
               </Link>
             )}
-            <MobilePreviewButton />
-            <RoleSwitcher current={demoRole} />
+            <Link
+              href="/incidencias#reportar"
+              aria-label="Reportar un problema"
+              title="Reportar un problema"
+              className="flex h-10 w-10 items-center justify-center rounded-2xl border border-border bg-card text-muted transition-colors hover:text-foreground"
+            >
+              <AlertIcon className="h-[18px] w-[18px]" />
+            </Link>
+            {isRealAdmin && <RoleSwitcher viewingAsSocio={demoRole === "socio"} />}
             <form action="/auth/signout" method="post">
               <button
                 type="submit"

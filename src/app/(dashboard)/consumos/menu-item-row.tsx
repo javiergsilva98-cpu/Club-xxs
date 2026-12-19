@@ -61,21 +61,36 @@ export function MenuItemRow({
         <option value="bebida">Bebida</option>
         <option value="aperitivo">Aperitivo</option>
       </select>
-      <div className="flex flex-col items-end text-xs leading-tight">
-        <span className="font-bold text-foreground">{item.price.toFixed(2)} €</span>
-        <span className="text-muted">invitado {item.guest_price.toFixed(2)} €</span>
-        <span className="text-muted">coste {item.current_cost.toFixed(2)} €</span>
-        {item.needs_price_review && (
-          <span className="rounded-full bg-warning-soft px-1.5 py-0.5 text-[9px] font-bold text-warning">
-            Revisar precio
-          </span>
-        )}
-      </div>
+      <label className="flex flex-col text-[10px] text-muted">
+        Socio €
+        <input
+          name="price"
+          type="number"
+          inputMode="decimal"
+          step="0.01"
+          min="0.01"
+          required
+          defaultValue={item.price}
+          className="w-20 rounded-xl border border-border bg-background px-2 py-1.5 text-xs text-foreground outline-none focus:border-accent"
+        />
+      </label>
+      <label className="flex flex-col text-[10px] text-muted">
+        Invitado €
+        <input
+          name="guest_price"
+          type="number"
+          inputMode="decimal"
+          step="0.01"
+          min="0"
+          defaultValue={item.guest_price}
+          className="w-20 rounded-xl border border-border bg-background px-2 py-1.5 text-xs text-foreground outline-none focus:border-accent"
+        />
+      </label>
+      <span className="text-[10px] text-muted">coste {item.current_cost.toFixed(2)} €</span>
       <select
         name="inventory_item_id"
         required
         defaultValue={item.inventory_item_id ?? ""}
-        title="El precio se calcula solo a partir del coste de este artículo y el margen configurado."
         className="rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-accent"
       >
         <option value="" disabled>
