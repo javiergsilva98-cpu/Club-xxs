@@ -253,7 +253,13 @@ export default async function TesoreriaPage({
           <TreasuryTabs personal={false} />
         </div>
         {TREASURY_MANAGE_ROLES.includes(demoRole) && (
-          <div className="flex gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
+            <Link
+              href="/tesoreria/conciliacion"
+              className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-[11px] font-semibold text-accent-foreground transition-opacity hover:opacity-90"
+            >
+              Importar Excel
+            </Link>
             <ExportLink href="/api/export/movimientos" label="Movimientos" />
             <ExportLink href="/api/export/saldos" label="Saldos" />
             <ExportLink href="/api/export/pagos" label="Pagos" />
@@ -363,9 +369,9 @@ export default async function TesoreriaPage({
             className="mt-7 flex items-center justify-between rounded-[18px] border border-border bg-card p-4 text-sm font-semibold text-foreground transition-colors hover:border-accent"
           >
             <span>
-              Cuadrar con banco / datáfono
+              Importar Excel y cuadrar con banco / datáfono
               <span className="mt-0.5 block text-xs font-normal text-muted">
-                Sube el extracto en CSV y la app te dice qué cobros no cuadran.
+                Importa el Excel del banco o del datáfono (.xls o CSV): apunta cuotas y gastos y te dice qué no cuadra.
               </span>
             </span>
             <span className="text-accent">→</span>
