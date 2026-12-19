@@ -5,7 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { assertCanExport } from "@/lib/export-auth";
 
 export type BankImportItem = {
-  kind: "cuota" | "alta" | "saldo";
+  kind: "cuota" | "alta" | "saldo" | "plazo";
+  pendingId?: string | null; // solo plazo: pago pendiente que se salda
   memberId: string | null;
   amount: number;
   date: string; // yyyy-mm-dd, fecha del apunte en el banco
@@ -25,6 +26,8 @@ const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "
 //   consumiciones); el nombre queda en la descripción.
 // - saldo: ingreso a nombre del socio, que cuenta como pago de sus
 //   consumiciones.
+// - plazo: pago de un plazo de alta fraccionada; se guarda como ingreso
+//   del club (igual que un alta) y el plazo pendiente queda pagado.
 export async function importBankPayments(items: BankImportItem[]): Promise<{ error?: string; created?: number }> {
   const permError = await assertCanExport();
   if (permError) return { error: permError };
@@ -32,9 +35,10 @@ export async function importBankPayments(items: BankImportItem[]): Promise<{ err
   if (items.length > 500) return { error: "Demasiados movimientos de una vez." };
 
   const rows: Record<string, unknown>[] = [];
+  const pendingIds: string[] = [];
   for (const it of items) {
     const amount = Math.round(Number(it.amount) * 100) / 100;
-    if (!["cuota", "alta", "saldo"].includes(it.kind) || !(amount > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(it.date)) {
+    if (!["cuota", "alta", "saldo", "plazo"].includes(it.kind) || !(amount > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(it.date)) {
       return { error: "Hay una línea con datos no válidos." };
     }
     const ref = String(it.ref).slice(0, 300);
@@ -62,6 +66,16 @@ export async function importBankPayments(items: BankImportItem[]): Promise<{ err
               : `Cuota ${MONTHS[mm - 1]} ${year} ${ref}`,
         });
       }
+    } else if (it.kind === "plazo") {
+      if (!it.pendingId) return { error: `Elige el plazo pendiente de ${label}.` };
+      pendingIds.push(String(it.pendingId));
+      rows.push({
+        movement_type: "ingreso",
+        amount,
+        movement_date: it.date,
+        member_id: null,
+        description: `Plazo alta · ${label} ${ref}`,
+      });
     } else if (it.kind === "alta") {
       rows.push({
         movement_type: "ingreso",
@@ -85,6 +99,18 @@ export async function importBankPayments(items: BankImportItem[]): Promise<{ err
   const supabase = await createClient();
   const { error } = await supabase.from("treasury_movements").insert(rows);
   if (error) return { error: error.message };
+
+  if (pendingIds.length > 0) {
+    const { error: pendingError } = await supabase
+      .from("pending_payments")
+      .update({ paid_at: new Date().toISOString() })
+      .in("id", pendingIds)
+      .is("paid_at", null);
+    if (pendingError) {
+      return { error: `Movimientos guardados, pero no se pudieron marcar los plazos: ${pendingError.message}` };
+    }
+    revalidatePath("/");
+  }
 
   revalidatePath("/tesoreria");
   revalidatePath("/tesoreria/conciliacion");

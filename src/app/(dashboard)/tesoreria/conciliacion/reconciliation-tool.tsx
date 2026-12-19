@@ -54,11 +54,13 @@ export function ReconciliationTool({
   hasMethodColumn,
   members,
   importedRefs,
+  pendingPayments,
 }: {
   payments: AppPayment[];
   hasMethodColumn: boolean;
   members: Member[];
   importedRefs: string[];
+  pendingPayments: OpenPending[];
 }) {
   const [ignoreReversals, setIgnoreReversals] = useState(true);
   const [source, setSource] = useState<"tpv" | "banco" | "otro">("otro");
@@ -493,6 +495,7 @@ export function ReconciliationTool({
                   key={oneToOne.onlyBank.map(bankRef).join("|")}
                   rows={oneToOne.onlyBank.filter((r) => r.amount > 0 && !/comercia/i.test(r.concept))}
                   members={members}
+                  pending={pendingPayments}
                 />
               )}
               <Table
@@ -525,36 +528,81 @@ export function ReconciliationTool({
 }
 
 type Member = { id: string; full_name: string };
+export type OpenPending = { id: string; member_id: string; concept: string; amount: number; due_date: string };
 type Kind = BankImportItem["kind"] | "nada";
-type Draft = { kind: Kind; memberId: string; months: number };
+// suggestedId: socio que propuso la app por el nombre del banco ("" si
+// no encontró ninguno claro). Si el socio elegido no coincide, la línea
+// se marca como dudosa y se pide confirmación antes de guardar.
+type Draft = { kind: Kind; memberId: string; months: number; pendingId: string; suggestedId: string };
 
 // Propuesta para registrar en la app lo que ha llegado por el banco y no
 // está apuntado. Tesorería revisa cada línea (socio, tipo y meses) y
 // confirma; nada se guarda hasta pulsar el botón.
-function BankImport({ rows, members }: { rows: BankRow[]; members: Member[] }) {
+function BankImport({ rows, members, pending }: { rows: BankRow[]; members: Member[]; pending: OpenPending[] }) {
   const router = useRouter();
   const [fee, setFee] = useState(25);
-  const [pending, setPending] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Draft[]>(() =>
-    rows.map((r) => {
+  const memberName = (id: string) => members.find((m) => m.id === id)?.full_name ?? "Socio";
+  const pendingLabel = (p: OpenPending) =>
+    `${memberName(p.member_id)} · ${p.concept} · ${Number(p.amount).toFixed(2)} € (antes del ${fmtDate(p.due_date)})`;
+  const [drafts, setDrafts] = useState<Draft[]>(() => {
+    const usedPending = new Set<string>();
+    return rows.map((r) => {
       const member = suggestMember(r.concept, members);
+      // Plazo de alta fraccionada del mismo socio y mismo importe: el más
+      // antiguo sin asignar.
+      const plazo = member
+        ? pending.find(
+            (p) =>
+              p.member_id === member.id &&
+              Math.round(p.amount * 100) === Math.round(r.amount * 100) &&
+              !usedPending.has(p.id),
+          )
+        : undefined;
+      if (plazo) {
+        usedPending.add(plazo.id);
+        return { kind: "plazo" as Kind, memberId: member!.id, months: 1, pendingId: plazo.id, suggestedId: member!.id };
+      }
       const months = r.amount / 25;
       const isCuota = member !== null && Number.isInteger(months) && months >= 1 && months <= 12;
-      return { kind: isCuota ? "cuota" : "alta", memberId: member?.id ?? "", months: isCuota ? months : 1 };
-    }),
-  );
+      return {
+        kind: (isCuota ? "cuota" : "alta") as Kind,
+        memberId: member?.id ?? "",
+        months: isCuota ? months : 1,
+        pendingId: "",
+        suggestedId: member?.id ?? "",
+      };
+    });
+  });
+
+  const [confirming, setConfirming] = useState(false);
 
   if (rows.length === 0) return null;
 
-  const update = (i: number, patch: Partial<Draft>) =>
+  const update = (i: number, patch: Partial<Draft>) => {
+    setConfirming(false);
     setDrafts((d) => d.map((x, k) => (k === i ? { ...x, ...patch } : x)));
+  };
+  const needsMember = (d: Draft) => d.kind === "cuota" || d.kind === "saldo" || d.kind === "plazo";
+  const plazoMember = (d: Draft) => pending.find((p) => p.id === d.pendingId)?.member_id ?? "";
+  // Dudosa: la app no reconoció el nombre del banco o se eligió otro socio.
+  const isDoubtful = (d: Draft) => {
+    if (d.kind === "nada" || d.kind === "alta") return false;
+    const chosen = d.kind === "plazo" ? plazoMember(d) : d.memberId;
+    return !d.suggestedId || chosen !== d.suggestedId;
+  };
 
   const selected = drafts.map((d, i) => ({ d, r: rows[i] })).filter(({ d }) => d.kind !== "nada");
-  const missingMember = selected.some(({ d }) => d.kind !== "alta" && !d.memberId);
+  const missingMember = selected.some(({ d }) => (d.kind === "cuota" || d.kind === "saldo") && !d.memberId);
+  const doubtful = selected.filter(({ d }) => needsMember(d) && isDoubtful(d));
+  const missingPending = selected.some(({ d }) => d.kind === "plazo" && !d.pendingId);
+  const pendingTwice =
+    new Set(selected.filter(({ d }) => d.kind === "plazo").map(({ d }) => d.pendingId)).size !==
+    selected.filter(({ d }) => d.kind === "plazo").length;
 
   async function submit() {
-    setPending(true);
+    setSaving(true);
     setMessage(null);
     const items: BankImportItem[] = selected.map(({ d, r }) => ({
       kind: d.kind as BankImportItem["kind"],
@@ -562,15 +610,17 @@ function BankImport({ rows, members }: { rows: BankRow[]; members: Member[] }) {
       amount: r.amount,
       date: r.date,
       months: d.months,
+      pendingId: d.kind === "plazo" ? d.pendingId : null,
       label: r.concept,
       ref: bankRef(r),
     }));
     const result = await importBankPayments(items);
-    setPending(false);
+    setSaving(false);
     if (result.error) {
       setMessage(result.error);
       return;
     }
+    setConfirming(false);
     setMessage(`Registrados ${result.created} movimientos.`);
     router.refresh();
   }
@@ -608,6 +658,9 @@ function BankImport({ rows, members }: { rows: BankRow[]; members: Member[] }) {
           const d = drafts[i];
           return (
             <div key={i} className="flex flex-wrap items-center gap-2 border-b border-border pb-2 last:border-0">
+              {isDoubtful(d) && (
+                <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-semibold text-warning">Revisar</span>
+              )}
               <span className="w-24 text-sm text-foreground">{fmtDate(r.date)}</span>
               <span className="min-w-40 flex-1 text-sm text-foreground">{r.concept}</span>
               <span className="w-24 text-right text-sm font-semibold text-foreground">{eur(r.amount)}</span>
@@ -615,9 +668,20 @@ function BankImport({ rows, members }: { rows: BankRow[]; members: Member[] }) {
                 <option value="cuota">Cuota</option>
                 <option value="alta">Alta</option>
                 <option value="saldo">Saldo consumiciones</option>
+                {pending.length > 0 && <option value="plazo">Plazo alta fraccionada</option>}
                 <option value="nada">No registrar</option>
               </select>
-              {d.kind !== "nada" && d.kind !== "alta" && (
+              {d.kind === "plazo" && (
+                <select className={inputClass} value={d.pendingId} onChange={(e) => update(i, { pendingId: e.target.value })}>
+                  <option value="">Elige plazo…</option>
+                  {pending.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {pendingLabel(p)}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {(d.kind === "cuota" || d.kind === "saldo") && (
                 <select className={inputClass} value={d.memberId} onChange={(e) => update(i, { memberId: e.target.value })}>
                   <option value="">Elige socio…</option>
                   {members.map((m) => (
@@ -644,16 +708,46 @@ function BankImport({ rows, members }: { rows: BankRow[]; members: Member[] }) {
           );
         })}
       </div>
+      {confirming && (
+        <div className="mt-3 rounded-xl border border-warning/40 bg-warning-soft p-3 text-sm text-foreground">
+          <p className="mb-1 font-semibold text-warning">Antes de guardar, comprueba estos pagos:</p>
+          <p className="mb-2 text-xs text-muted">
+            La app no ha reconocido el nombre del banco o has elegido otro socio. Si es correcto, pulsa
+            «Confirmar y registrar»; si no, corrígelo arriba.
+          </p>
+          <ul className="flex flex-col gap-1">
+            {doubtful.map(({ d, r }, k) => (
+              <li key={k}>
+                {fmtDate(r.date)} · {r.concept} · {eur(r.amount)} →{" "}
+                <strong>
+                  {d.kind === "plazo"
+                    ? (pending.find((p) => p.id === d.pendingId) ? pendingLabel(pending.find((p) => p.id === d.pendingId)!) : "—")
+                    : `${memberName(d.memberId)} (${d.kind === "cuota" ? `cuota, ${d.months} ${d.months === 1 ? "mes" : "meses"}` : "saldo"})`}
+                </strong>
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => setConfirming(false)} className="mt-2 text-xs font-semibold text-muted hover:text-foreground">
+            Volver a revisar
+          </button>
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button
           type="button"
-          disabled={pending || selected.length === 0 || missingMember}
-          onClick={submit}
+          disabled={saving || selected.length === 0 || missingMember || missingPending || pendingTwice}
+          onClick={() => (doubtful.length > 0 && !confirming ? setConfirming(true) : submit())}
           className="rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-foreground hover:opacity-90 disabled:opacity-50"
         >
-          {pending ? "Guardando..." : `Registrar ${selected.length} en Tesorería`}
+          {saving
+            ? "Guardando..."
+            : confirming
+              ? `Confirmar y registrar ${selected.length}`
+              : `Registrar ${selected.length} en Tesorería`}
         </button>
         {missingMember && <span className="text-xs text-warning">Falta elegir el socio en alguna cuota o ingreso.</span>}
+        {missingPending && <span className="text-xs text-warning">Falta elegir el plazo en alguna línea.</span>}
+        {pendingTwice && <span className="text-xs text-warning">Hay un mismo plazo elegido dos veces.</span>}
         {message && <span className="text-sm text-foreground">{message}</span>}
       </div>
     </section>

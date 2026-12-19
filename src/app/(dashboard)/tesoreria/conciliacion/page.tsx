@@ -2,7 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { assertCanExport } from "@/lib/export-auth";
 import type { AppPayment } from "@/lib/reconciliation";
-import { ReconciliationTool } from "./reconciliation-tool";
+import { ReconciliationTool, type OpenPending } from "./reconciliation-tool";
 
 // Pantalla de conciliación: cruza los cobros registrados en la app
 // (cuotas e ingresos) con el extracto del banco/datáfono que suba
@@ -25,6 +25,13 @@ export default async function ConciliacionPage() {
       .order("movement_date", { ascending: true }),
     supabase.from("members").select("id, full_name").order("full_name"),
   ]);
+  // Plazos pendientes (alta fraccionada) para casarlos con las
+  // transferencias. Si la migración 0036 no está aplicada, lista vacía.
+  const { data: pendingData } = await supabase
+    .from("pending_payments")
+    .select("id, member_id, concept, amount, due_date")
+    .is("paid_at", null)
+    .order("due_date");
 
   const payments: AppPayment[] = (
     (data ?? []) as Array<{
@@ -72,6 +79,7 @@ export default async function ConciliacionPage() {
         hasMethodColumn={hasMethodColumn}
         members={(membersData ?? []) as { id: string; full_name: string }[]}
         importedRefs={importedRefs}
+        pendingPayments={(pendingData ?? []) as OpenPending[]}
       />
     </div>
   );
