@@ -107,7 +107,7 @@ export default async function SociosPage() {
             </div>
           </div>
         ) : (
-          <p className="text-sm text-muted">No hay socios de ejemplo todavía.</p>
+          <p className="text-sm text-muted">Todavía no hay socios.</p>
         )}
       </div>
     );
@@ -174,7 +174,7 @@ export default async function SociosPage() {
           </div>
         ))}
         {rows.length === 0 && (
-          <p className="px-3.5 py-6 text-center text-sm text-muted">No hay socios de ejemplo todavía.</p>
+          <p className="px-3.5 py-6 text-center text-sm text-muted">Todavía no hay socios.</p>
         )}
       </div>
 

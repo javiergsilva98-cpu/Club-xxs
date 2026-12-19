@@ -304,7 +304,7 @@ export default async function TesoreriaPage({
           );
         })}
         {members.length === 0 && (
-          <p className="px-3.5 py-6 text-center text-sm text-muted">No hay socios de ejemplo todavía.</p>
+          <p className="px-3.5 py-6 text-center text-sm text-muted">Todavía no hay socios activos.</p>
         )}
       </div>
 
@@ -341,7 +341,7 @@ export default async function TesoreriaPage({
           </div>
         ))}
         {movements.length === 0 && (
-          <p className="px-3.5 py-6 text-center text-sm text-muted">No hay movimientos de ejemplo todavía.</p>
+          <p className="px-3.5 py-6 text-center text-sm text-muted">Todavía no hay movimientos.</p>
         )}
       </div>
 

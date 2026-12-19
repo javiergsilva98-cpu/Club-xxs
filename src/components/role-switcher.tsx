@@ -1,31 +1,32 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { CLUB_ROLES, CLUB_ROLE_LABELS, DEMO_ROLE_COOKIE, type ClubRole } from "@/lib/demo-role";
+import { DEMO_ROLE_COOKIE } from "@/lib/demo-role";
 
-export function RoleSwitcher({ current }: { current: ClubRole }) {
+// Solo para admins: ver la app tal y como la ve un socio (para pruebas).
+// Es solo un filtro visual; se actúa siempre con la ficha propia.
+export function RoleSwitcher({ viewingAsSocio }: { viewingAsSocio: boolean }) {
   const router = useRouter();
 
-  function handleChange(role: string) {
-    document.cookie = `${DEMO_ROLE_COOKIE}=${role}; path=/; max-age=31536000`;
+  function toggle() {
+    document.cookie = viewingAsSocio
+      ? `${DEMO_ROLE_COOKIE}=; path=/; max-age=0`
+      : `${DEMO_ROLE_COOKIE}=socio; path=/; max-age=31536000`;
     router.refresh();
   }
 
   return (
-    <div className="flex items-center gap-2 rounded-full border border-border bg-card py-1 pl-3 pr-2 text-xs">
-      <span className="hidden text-muted sm:inline">Ver como</span>
-      <select
-        id="demo-role"
-        value={current}
-        onChange={(e) => handleChange(e.target.value)}
-        className="rounded-full bg-transparent py-1 text-xs font-semibold text-foreground outline-none"
-      >
-        {CLUB_ROLES.map((role) => (
-          <option key={role} value={role}>
-            {CLUB_ROLE_LABELS[role]}
-          </option>
-        ))}
-      </select>
-    </div>
+    <button
+      type="button"
+      onClick={toggle}
+      aria-pressed={viewingAsSocio}
+      className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+        viewingAsSocio
+          ? "border-warning bg-warning-soft text-warning"
+          : "border-border bg-card text-muted hover:text-foreground"
+      }`}
+    >
+      {viewingAsSocio ? "Viendo como socio · salir" : "Ver como socio"}
+    </button>
   );
 }

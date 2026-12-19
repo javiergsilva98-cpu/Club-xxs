@@ -18,6 +18,10 @@ type Screen = "who" | "pin" | "menu";
 // Si nadie toca la pantalla en este tiempo, la tablet vuelve al inicio y
 // "olvida" el PIN, por si alguien se va sin pulsar Terminar.
 const IDLE_MS = 60_000;
+// Aunque se siga usando, la sesión de un socio se cierra a los 3 minutos
+// de meter el PIN: da tiempo de sobra para pedir y evita que otro pida a
+// su nombre si se deja la tablet abierta.
+const MAX_SESSION_MS = 3 * 60_000;
 
 function eur(n: number) {
   return `${n.toFixed(2)} €`;
@@ -84,6 +88,13 @@ export function TabletApp({
       window.removeEventListener("keydown", bump);
     };
   }, [reset]);
+
+  // Límite total de la sesión del socio, cuente o no la actividad.
+  useEffect(() => {
+    if (screen !== "menu") return;
+    const timer = setTimeout(reset, MAX_SESSION_MS);
+    return () => clearTimeout(timer);
+  }, [screen, reset]);
 
   const filteredMembers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -317,7 +328,12 @@ export function TabletApp({
                   </div>
                 </section>
               ))}
-              {categories.length === 0 && <p className="text-muted">No hay artículos en la carta.</p>}
+              {categories.length === 0 && (
+                <div className="rounded-[22px] border border-dashed border-border bg-card p-8 text-center">
+                  <p className="text-lg font-bold text-foreground">La carta estará disponible muy pronto</p>
+                  <p className="mt-1 text-sm text-muted">Todavía no hay productos para pedir.</p>
+                </div>
+              )}
             </div>
 
             <aside className="h-fit rounded-[22px] border border-border bg-card p-4">

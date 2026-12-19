@@ -125,7 +125,7 @@ export default async function InventarioPage() {
               />
             ))}
             {rows.length === 0 && (
-              <p className="px-3.5 py-6 text-center text-sm text-muted">No hay artículos de ejemplo todavía.</p>
+              <p className="px-3.5 py-6 text-center text-sm text-muted">Todavía no hay artículos en bodega. Da de alta el primero con el formulario de abajo.</p>
             )}
           </div>
 

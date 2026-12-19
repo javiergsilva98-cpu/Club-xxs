@@ -180,7 +180,7 @@ export default async function ConsumosPage() {
               <MenuItemRow key={item.id} item={item} isLast={idx === allMenu.length - 1} inventoryItems={inventoryItems} />
             ))}
             {allMenu.length === 0 && (
-              <p className="px-3.5 py-6 text-center text-sm text-muted">Todavía no hay artículos en la carta.</p>
+              <p className="px-3.5 py-6 text-center text-sm text-muted">Todavía no hay artículos en la carta. Se crean desde Inventario al dar de alta un artículo de bodega.</p>
             )}
           </div>
           <MenuItemForm inventoryItems={inventoryItems} />

@@ -18,6 +18,7 @@ import {
   XIcon,
   AlertIcon,
   HelpIcon,
+  UserIcon,
 } from "@/components/icons";
 
 const ICON_BY_HREF: Record<string, (props: { className?: string }) => React.JSX.Element> = {
@@ -33,6 +34,7 @@ const ICON_BY_HREF: Record<string, (props: { className?: string }) => React.JSX.
   "/auditoria": ShieldIcon,
   "/incidencias": AlertIcon,
   "/ayuda": HelpIcon,
+  "/perfil": UserIcon,
 };
 
 // Máximo de accesos que caben cómodamente en la píldora antes de agrupar

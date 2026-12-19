@@ -1,13 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const linkError = useSearchParams().get("error") === "enlace";
+  const shownMessage =
+    message ?? (linkError ? "El enlace ha caducado o ya se ha usado. Pide uno nuevo." : null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -64,7 +78,7 @@ export default function LoginPage() {
               className="w-full rounded-xl border border-border bg-background px-3 py-3 text-base text-foreground outline-none focus:border-accent"
             />
           </div>
-          {message && <p className="text-sm text-red-600">{message}</p>}
+          {shownMessage && <p className="text-sm text-red-600">{shownMessage}</p>}
           <button
             type="submit"
             disabled={loading}
@@ -73,7 +87,13 @@ export default function LoginPage() {
             {loading ? "Cargando..." : "Entrar"}
           </button>
         </form>
-        <p className="mt-4 text-center text-xs text-muted">
+        <Link
+          href="/login/recuperar"
+          className="mt-4 block text-center text-sm font-semibold text-accent hover:underline"
+        >
+          He olvidado mi contraseña
+        </Link>
+        <p className="mt-3 text-center text-xs text-muted">
           El registro es solo por invitación. Pide a un administrador que te cree la cuenta.
         </p>
       </div>

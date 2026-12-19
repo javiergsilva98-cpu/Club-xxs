@@ -3,10 +3,21 @@
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
-export function ChangePasswordForm() {
+// Sin `redirectTo` (desde Mi perfil) se queda en la página y avisa;
+// con él (primer acceso o enlace de recuperación) manda a esa ruta.
+export function ChangePasswordForm({
+  redirectTo = "/",
+  submitLabel = "Guardar y continuar",
+  stayOnPage = false,
+}: {
+  redirectTo?: string;
+  submitLabel?: string;
+  stayOnPage?: boolean;
+} = {}) {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -22,6 +33,7 @@ export function ChangePasswordForm() {
 
     setLoading(true);
     setMessage(null);
+    setSaved(false);
     const supabase = createClient();
 
     const { data: userData } = await supabase.auth.getUser();
@@ -36,7 +48,14 @@ export function ChangePasswordForm() {
       await supabase.from("profiles").update({ must_change_password: false }).eq("id", userData.user.id);
     }
 
-    window.location.href = "/";
+    if (stayOnPage) {
+      setPassword("");
+      setConfirm("");
+      setSaved(true);
+      setLoading(false);
+      return;
+    }
+    window.location.href = redirectTo;
   }
 
   return (
@@ -64,12 +83,13 @@ export function ChangePasswordForm() {
         />
       </div>
       {message && <p className="text-sm text-red-600">{message}</p>}
+      {saved && <p className="text-sm text-success">Contraseña cambiada.</p>}
       <button
         type="submit"
         disabled={loading}
         className="w-full rounded-xl bg-accent px-3 py-2.5 text-sm font-medium text-accent-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
       >
-        {loading ? "Guardando..." : "Guardar y continuar"}
+        {loading ? "Guardando..." : submitLabel}
       </button>
     </form>
   );
