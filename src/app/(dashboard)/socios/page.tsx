@@ -129,7 +129,17 @@ export default async function SociosPage() {
     <div>
       <div className="mb-5 flex items-center justify-between">
         <h1 className="text-xl font-extrabold tracking-tight text-foreground">Socios</h1>
-        {EXPORT_ROLES.includes(demoRole) && <ExportLink href="/api/export/socios" label="Exportar" />}
+        <div className="flex items-center gap-3">
+          {EXPORT_ROLES.includes(demoRole) && <ExportLink href="/api/export/socios" label="Exportar" />}
+          {ACCOUNT_CREATE_ROLES.includes(demoRole) && (
+            <a
+              href="#alta"
+              className="rounded-full bg-accent px-3.5 py-2 text-xs font-bold text-accent-foreground"
+            >
+              + Dar de alta
+            </a>
+          )}
+        </div>
       </div>
       <div className="mb-7 overflow-hidden rounded-[18px] border border-border bg-card">
         {rows.map((m, idx) => (
@@ -199,7 +209,10 @@ export default async function SociosPage() {
 
       {ACCOUNT_CREATE_ROLES.includes(demoRole) && (
         <>
-          <p className="mb-2.5 text-xs font-bold uppercase tracking-wide text-muted">Dar de alta un socio</p>
+          <p id="alta" className="mb-1 scroll-mt-24 text-xs font-bold uppercase tracking-wide text-muted">Dar de alta un socio</p>
+          <p className="mb-2.5 text-xs text-muted">
+            Crea la ficha y su cuenta de acceso a la vez. Te da una contraseña provisional y un mensaje para enviárselo; tendrá que cambiarla al entrar.
+          </p>
           <MemberForm suggestedKeyNumber={nextKeyNumber(rows)} inviterName={inviterName} />
         </>
       )}

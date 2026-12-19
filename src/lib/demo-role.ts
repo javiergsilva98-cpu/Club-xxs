@@ -49,6 +49,7 @@ export const NAV_BY_ROLE: Record<ClubRole, NavItem[]> = {
     { href: "/consumos", label: "Consumiciones" },
     { href: "/tesoreria", label: "Tesorería" },
     { href: "/inventario", label: "Inventario" },
+    { href: "/socios", label: "Socios" },
     { href: "/incidencias", label: "Incidencias" },
     { href: "/perfil", label: "Mi perfil" },
   ],
@@ -71,7 +72,7 @@ export const NAV_BY_ROLE: Record<ClubRole, NavItem[]> = {
 // cuentas): fuera del menú para que la app quede en lo básico, pero
 // accesible desde el Panel.
 export const ADMIN_TOOLS: NavItem[] = [
-  { href: "/socios", label: "Socios y PIN" },
+  { href: "/socios", label: "Socios: altas y PIN" },
   { href: "/usuarios", label: "Cuentas de acceso" },
   { href: "/tablet", label: "Vista tablet" },
 ];

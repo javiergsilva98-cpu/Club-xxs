@@ -4,7 +4,6 @@ import { getDemoRole } from "@/lib/demo-context";
 import { ExportLink } from "@/components/export-link";
 import { RestockForm } from "./restock-form";
 import { InventoryItemRow } from "./inventory-item-row";
-import { MarginSettingsForm } from "./margin-settings-form";
 import {
   EXPORT_ROLES,
   INVENTORY_VIEW_ROLES,
@@ -41,14 +40,11 @@ export default async function InventarioPage() {
     );
   }
 
-  const [{ data: itemsData }, { data: members }, { data: settingsData }, { data: reviewData }] = await Promise.all([
+  const [{ data: itemsData }] = await Promise.all([
     supabase
       .from("inventory_items")
       .select("id, name, unit, current_stock, low_stock_threshold, current_cost, menu_items(name, price, needs_price_review)")
       .order("name"),
-    supabase.from("members").select("id, full_name").eq("status", "activo").order("full_name"),
-    supabase.from("club_settings").select("sale_margin_pct, guest_margin_pct, min_margin_pct").eq("id", true).maybeSingle(),
-    supabase.from("menu_items").select("id, name, price, current_cost").eq("needs_price_review", true).eq("active", true),
   ]);
 
   const raw = (itemsData ?? []) as unknown as RawItem[];
@@ -67,10 +63,6 @@ export default async function InventarioPage() {
   const canCreateNew = CREATE_NEW_ROLES.includes(demoRole);
   const canSeeFullView = INVENTORY_VIEW_ROLES.includes(demoRole);
   const lowStock = rows.filter((item) => item.current_stock <= item.low_stock_threshold);
-  const saleMarginPct = settingsData?.sale_margin_pct ?? 30;
-  const guestMarginPct = settingsData?.guest_margin_pct ?? 50;
-  const minMarginPct = settingsData?.min_margin_pct ?? 15;
-  const needsReview = reviewData ?? [];
 
   return (
     <div>
@@ -101,20 +93,6 @@ export default async function InventarioPage() {
 
       {canSeeFullView ? (
         <>
-          {needsReview.length > 0 && (
-            <div className="mb-5 rounded-[18px] border border-warning-soft bg-warning-soft/40 p-4">
-              <p className="text-sm font-bold text-warning">
-                {needsReview.length} artículo{needsReview.length === 1 ? "" : "s"} pendiente
-                {needsReview.length === 1 ? "" : "s"} de revisión de precio
-              </p>
-              <p className="mt-0.5 text-xs text-muted">
-                El margen configurado no llega al mínimo de seguridad para el coste actual de{" "}
-                {needsReview.map((i) => i.name).join(", ")}. El precio no se ha tocado solo; resolverlo
-                puede pasar por una votación express (Fase 5) o ajustar el margen.
-              </p>
-            </div>
-          )}
-
           <div className="mb-7 overflow-hidden rounded-[18px] border border-border bg-card">
             {rows.map((item, idx) => (
               <InventoryItemRow
@@ -128,29 +106,22 @@ export default async function InventarioPage() {
               <p className="px-3.5 py-6 text-center text-sm text-muted">Todavía no hay artículos en bodega. Da de alta el primero con el formulario de abajo.</p>
             )}
           </div>
-
-          <p className="mb-2.5 text-xs font-bold uppercase tracking-wide text-muted">
-            Margen de venta (calcula el precio de la carta a partir del coste)
-          </p>
-          <div className="mb-7">
-            <MarginSettingsForm saleMarginPct={saleMarginPct} guestMarginPct={guestMarginPct} minMarginPct={minMarginPct} />
-          </div>
         </>
       ) : (
         <p className="mb-5 text-sm text-muted">
-          Como bodeguero registras reposiciones y el conteo físico. El detalle de coste y precio de
-          venta lo consulta gestión (presidencia, vicepresidencia o tesorería).
+          Como bodeguero das entrada a productos y haces el conteo físico. El detalle de coste y precio
+          de venta lo consultan los admins.
         </p>
       )}
 
       {canRestock ? (
         <>
-          <p className="mb-2.5 text-xs font-bold uppercase tracking-wide text-muted">Registrar reposición</p>
-          <RestockForm items={rows} members={members ?? []} canCreateNew={canCreateNew} />
+          <p className="mb-2.5 text-xs font-bold uppercase tracking-wide text-muted">Entrada de productos</p>
+          <RestockForm items={rows} canCreateNew={canCreateNew} />
         </>
       ) : (
         <p className="text-sm text-muted">
-          Consultas el inventario, pero registrar reposiciones es cosa de tesorería y bodega.
+          Consultas el inventario, pero dar entrada a productos es cosa de los admins y el bodeguero.
         </p>
       )}
     </div>

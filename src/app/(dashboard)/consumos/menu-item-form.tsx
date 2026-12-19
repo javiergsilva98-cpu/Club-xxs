@@ -51,7 +51,6 @@ export function MenuItemForm({ inventoryItems }: { inventoryItems: InventoryItem
           name="inventory_item_id"
           required
           defaultValue=""
-          title="El precio de venta se calcula solo a partir del coste de este artículo de bodega y el margen configurado."
           className="rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-accent"
         >
           <option value="" disabled>
@@ -63,6 +62,30 @@ export function MenuItemForm({ inventoryItems }: { inventoryItems: InventoryItem
             </option>
           ))}
         </select>
+      </div>
+      <div>
+        <label className="mb-1 block text-xs text-muted">Precio socio (€)</label>
+        <input
+          name="price"
+          type="number"
+          inputMode="decimal"
+          step="0.01"
+          min="0.01"
+          required
+          className="w-24 rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-accent"
+        />
+      </div>
+      <div>
+        <label className="mb-1 block text-xs text-muted">Precio invitado (€)</label>
+        <input
+          name="guest_price"
+          type="number"
+          inputMode="decimal"
+          step="0.01"
+          min="0"
+          placeholder="Igual"
+          className="w-24 rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-accent"
+        />
       </div>
       <div>
         <label className="mb-1 block text-xs text-muted">Modo</label>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { tabletLogin, tabletOrder, tabletRecentOrders, type RecentOrder } from "./actions";
+import { tabletLogin, tabletOrder, tabletGuestOrder, tabletRecentOrders, type RecentOrder } from "./actions";
 import { CupIcon, CheckIcon, XIcon, LockIcon, UserPlusIcon, LogOutIcon } from "@/components/icons";
 
 type Member = { id: string; full_name: string; has_pin: boolean };
@@ -13,7 +13,7 @@ type MenuItem = {
   guest_price: number | null;
 };
 
-type Screen = "who" | "pin" | "menu";
+type Screen = "who" | "pin" | "guest" | "menu";
 
 // Si nadie toca la pantalla en este tiempo, la tablet vuelve al inicio y
 // "olvida" el PIN, por si alguien se va sin pulsar Terminar.
@@ -48,12 +48,14 @@ export function TabletApp({
 }) {
   const [screen, setScreen] = useState<Screen>("who");
   const [member, setMember] = useState<Member | null>(null);
+  // Invitado que viene solo a la barra: sin socio, con su nombre.
+  const [guestName, setGuestName] = useState("");
+  const [isGuestSession, setIsGuestSession] = useState(false);
   const [pin, setPin] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [search, setSearch] = useState("");
-  const [guestMode, setGuestMode] = useState(false);
-  const [confirming, setConfirming] = useState<{ item: MenuItem; isGuest: boolean } | null>(null);
+  const [confirming, setConfirming] = useState<MenuItem | null>(null);
   const [ordering, setOrdering] = useState(false);
   const [orderError, setOrderError] = useState<string | null>(null);
   const [lastOrder, setLastOrder] = useState<string | null>(null);
@@ -63,10 +65,11 @@ export function TabletApp({
   const reset = useCallback(() => {
     setScreen("who");
     setMember(null);
+    setGuestName("");
+    setIsGuestSession(false);
     setPin("");
     setPinError(null);
     setSearch("");
-    setGuestMode(false);
     setConfirming(null);
     setOrderError(null);
     setLastOrder(null);
@@ -142,20 +145,35 @@ export function TabletApp({
     if (next.length === 4) submitPin(next);
   }
 
-  async function confirmOrder() {
-    if (!member || !confirming) return;
+  // Cada pedido obliga a elegir: para mí o para un invitado.
+  async function confirmOrder(isGuest: boolean) {
+    if (!confirming || (!member && !isGuestSession)) return;
     setOrdering(true);
     setOrderError(null);
-    const result = await tabletOrder(member.id, pin, confirming.item.id, confirming.isGuest);
+    const result = member
+      ? await tabletOrder(member.id, pin, confirming.id, isGuest)
+      : await tabletGuestOrder(guestName, confirming.id);
     setOrdering(false);
     if (result.error) {
       setOrderError(result.error);
       return;
     }
-    const price = confirming.isGuest ? confirming.item.guest_price || confirming.item.price : confirming.item.price;
-    setLastOrder(`${confirming.item.name}${confirming.isGuest ? " (invitado)" : ""} · ${eur(price)}`);
+    const price = isGuest ? confirming.guest_price || confirming.price : confirming.price;
+    setLastOrder(`${confirming.name}${isGuest ? " (invitado)" : ""} · ${eur(price)}`);
     setConfirming(null);
-    tabletRecentOrders(member.id, pin).then(setRecent);
+    if (member) tabletRecentOrders(member.id, pin).then(setRecent);
+  }
+
+  function startGuest() {
+    setMember(null);
+    setGuestName("");
+    setScreen("guest");
+  }
+
+  function confirmGuestName() {
+    if (!guestName.trim()) return;
+    setIsGuestSession(true);
+    setScreen("menu");
   }
 
   return (
@@ -168,7 +186,11 @@ export function TabletApp({
           <div>
             <p className="text-lg font-extrabold tracking-tight text-foreground">Pedidos</p>
             <p className="text-xs text-muted">
-              {screen === "menu" && member ? `Pidiendo como ${member.full_name}` : "Toca tu nombre para empezar"}
+              {screen === "menu" && member
+                ? `Pidiendo como ${member.full_name}`
+                : screen === "menu" && isGuestSession
+                  ? `Pidiendo como ${guestName.trim()} (invitado)`
+                  : "Toca tu nombre para empezar"}
             </p>
           </div>
         </div>
@@ -207,6 +229,19 @@ export function TabletApp({
               className="mb-5 w-full rounded-2xl border border-border bg-card px-5 py-4 text-lg text-foreground outline-none focus:border-accent"
             />
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              <button
+                type="button"
+                onClick={startGuest}
+                className="flex items-center gap-3 rounded-[22px] border-2 border-dashed border-accent/50 bg-card p-4 text-left transition-colors active:scale-[0.98] hover:border-accent"
+              >
+                <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-accent text-accent-foreground">
+                  <UserPlusIcon className="h-6 w-6" />
+                </span>
+                <span className="text-base font-bold leading-tight text-foreground">
+                  Soy invitado
+                  <span className="block text-xs font-medium text-muted">Vengo sin socio</span>
+                </span>
+              </button>
               {filteredMembers.map((m) => (
                 <button
                   key={m.id}
@@ -225,6 +260,42 @@ export function TabletApp({
               <p className="py-10 text-center text-muted">No hay ningún socio con ese nombre.</p>
             )}
           </div>
+        )}
+
+        {screen === "guest" && (
+          <form
+            className="mx-auto flex max-w-sm flex-col items-center pt-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              confirmGuestName();
+            }}
+          >
+            <span className="flex h-16 w-16 items-center justify-center rounded-3xl bg-accent-soft text-accent">
+              <UserPlusIcon className="h-8 w-8" />
+            </span>
+            <p className="mt-3 text-xl font-extrabold text-foreground">Pedir como invitado</p>
+            <p className="mt-1 text-center text-sm text-muted">
+              Escribe tu nombre. Se cobra a precio de invitado.
+            </p>
+            <input
+              autoFocus
+              value={guestName}
+              onChange={(e) => setGuestName(e.target.value)}
+              maxLength={80}
+              placeholder="Tu nombre"
+              className="mt-5 w-full rounded-2xl border border-border bg-card px-5 py-4 text-center text-lg text-foreground outline-none focus:border-accent"
+            />
+            <button
+              type="submit"
+              disabled={!guestName.trim()}
+              className="mt-4 w-full rounded-2xl bg-accent px-4 py-4 text-base font-bold text-accent-foreground disabled:opacity-50"
+            >
+              Continuar
+            </button>
+            <p className="mt-4 text-center text-xs text-muted">
+              ¿Vienes con un socio? Que lo pida él desde su nombre y elija «Para un invitado».
+            </p>
+          </form>
         )}
 
         {screen === "pin" && member && (
@@ -262,7 +333,7 @@ export function TabletApp({
           </div>
         )}
 
-        {screen === "menu" && member && (
+        {screen === "menu" && (member || isGuestSession) && (
           <div className="grid gap-6 lg:grid-cols-[1fr_280px]">
             <div>
               {lastOrder && (
@@ -277,18 +348,6 @@ export function TabletApp({
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={() => setGuestMode((v) => !v)}
-                aria-pressed={guestMode}
-                className={`mb-5 flex items-center gap-2 rounded-full border px-4 py-2.5 text-sm font-semibold ${
-                  guestMode ? "border-accent bg-accent-soft text-accent" : "border-border bg-card text-muted"
-                }`}
-              >
-                <UserPlusIcon className="h-4 w-4" />
-                Llevo invitados {guestMode ? "· activado" : ""}
-              </button>
-
               {categories.map((cat) => (
                 <section key={cat.key} className="mb-6">
                   <p className="mb-3 text-xs font-bold uppercase tracking-wide text-muted">{cat.label}</p>
@@ -299,30 +358,16 @@ export function TabletApp({
                           <CupIcon className="h-5 w-5 text-accent" />
                         </div>
                         <p className="mt-3 min-h-10 text-base font-bold leading-tight text-foreground">{item.name}</p>
-                        <div className="mt-3 flex flex-col gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOrderError(null);
-                              setConfirming({ item, isGuest: false });
-                            }}
-                            className="rounded-2xl bg-accent px-3 py-3 text-base font-bold text-accent-foreground active:scale-95"
-                          >
-                            {eur(item.price)}
-                          </button>
-                          {guestMode && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOrderError(null);
-                                setConfirming({ item, isGuest: true });
-                              }}
-                              className="rounded-2xl border border-accent px-3 py-2.5 text-sm font-bold text-accent active:scale-95"
-                            >
-                              Invitado · {eur(item.guest_price || item.price)}
-                            </button>
-                          )}
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOrderError(null);
+                            setConfirming(item);
+                          }}
+                          className="mt-3 w-full rounded-2xl bg-accent px-3 py-3 text-base font-bold text-accent-foreground active:scale-95"
+                        >
+                          {eur(isGuestSession ? item.guest_price || item.price : item.price)}
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -336,6 +381,7 @@ export function TabletApp({
               )}
             </div>
 
+            {member && (
             <aside className="h-fit rounded-[22px] border border-border bg-card p-4">
               <p className="mb-2 text-xs font-bold uppercase tracking-wide text-muted">Tus últimos pedidos</p>
               {recent.length === 0 && <p className="text-sm text-muted">Nada todavía.</p>}
@@ -357,47 +403,73 @@ export function TabletApp({
                 ¿Algo mal apuntado? Repórtalo desde Incidencias en el móvil o avisa a un admin.
               </p>
             </aside>
+            )}
           </div>
         )}
       </main>
 
-      {confirming && member && (
+      {confirming && (member || isGuestSession) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6" onClick={() => setConfirming(null)}>
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-[28px] bg-card p-6">
             <div className="flex items-start justify-between">
-              <p className="text-lg font-extrabold text-foreground">¿Apuntar este pedido?</p>
+              <p className="text-lg font-extrabold text-foreground">{confirming.name}</p>
               <button type="button" onClick={() => setConfirming(null)} aria-label="Cerrar" className="text-muted">
                 <XIcon className="h-5 w-5" />
               </button>
             </div>
-            <p className="mt-1 text-sm text-muted">Se apunta a la cuenta de {member.full_name} y no se puede deshacer.</p>
-            <div className="mt-4 rounded-2xl border border-border p-4">
-              <p className="text-base font-bold text-foreground">
-                {confirming.item.name}
-                {confirming.isGuest && <span className="ml-2 text-sm font-semibold text-accent">Invitado</span>}
+            {member ? (
+              <p className="mt-1 text-sm text-muted">
+                ¿Para quién es? Se apunta a la cuenta de {member.full_name} y no se puede deshacer.
               </p>
-              <p className="text-2xl font-extrabold text-foreground">
-                {eur(confirming.isGuest ? confirming.item.guest_price || confirming.item.price : confirming.item.price)}
+            ) : (
+              <p className="mt-1 text-sm text-muted">
+                Se apunta a nombre de {guestName.trim()} (invitado) y no se puede deshacer.
               </p>
-            </div>
+            )}
             {orderError && <p className="mt-3 text-sm font-semibold text-red-600">{orderError}</p>}
+            {!member && (
+              <button
+                type="button"
+                onClick={() => confirmOrder(true)}
+                disabled={ordering}
+                className="mt-5 flex w-full flex-col items-center gap-1 rounded-2xl bg-accent px-4 py-5 text-accent-foreground disabled:opacity-50"
+              >
+                <span className="text-base font-bold">Sí, apuntar</span>
+                <span className="text-2xl font-extrabold">{eur(confirming.guest_price || confirming.price)}</span>
+              </button>
+            )}
+            {member && (
             <div className="mt-5 grid grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => setConfirming(null)}
-                className="rounded-2xl border border-border px-4 py-4 text-base font-semibold text-muted"
+                onClick={() => confirmOrder(false)}
+                disabled={ordering}
+                className="flex flex-col items-center gap-1 rounded-2xl bg-accent px-4 py-5 text-accent-foreground disabled:opacity-50"
               >
-                Cancelar
+                <span className="text-base font-bold">Para mí</span>
+                <span className="text-2xl font-extrabold">{eur(confirming.price)}</span>
               </button>
               <button
                 type="button"
-                onClick={confirmOrder}
+                onClick={() => confirmOrder(true)}
                 disabled={ordering}
-                className="rounded-2xl bg-accent px-4 py-4 text-base font-bold text-accent-foreground disabled:opacity-50"
+                className="flex flex-col items-center gap-1 rounded-2xl border-2 border-accent px-4 py-5 text-accent disabled:opacity-50"
               >
-                {ordering ? "Apuntando…" : "Sí, apuntar"}
+                <span className="flex items-center gap-1.5 text-base font-bold">
+                  <UserPlusIcon className="h-4 w-4" />
+                  Para un invitado
+                </span>
+                <span className="text-2xl font-extrabold">{eur(confirming.guest_price || confirming.price)}</span>
               </button>
             </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setConfirming(null)}
+              className="mt-3 w-full rounded-2xl border border-border px-4 py-3 text-base font-semibold text-muted"
+            >
+              {ordering ? "Apuntando…" : "Cancelar"}
+            </button>
           </div>
         </div>
       )}
