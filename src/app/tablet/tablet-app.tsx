@@ -317,7 +317,12 @@ export function TabletApp({
                   </div>
                 </section>
               ))}
-              {categories.length === 0 && <p className="text-muted">No hay artículos en la carta.</p>}
+              {categories.length === 0 && (
+                <div className="rounded-[22px] border border-dashed border-border bg-card p-8 text-center">
+                  <p className="text-lg font-bold text-foreground">La carta estará disponible muy pronto</p>
+                  <p className="mt-1 text-sm text-muted">Todavía no hay productos para pedir.</p>
+                </div>
+              )}
             </div>
 
             <aside className="h-fit rounded-[22px] border border-border bg-card p-4">

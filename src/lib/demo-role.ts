@@ -31,10 +31,9 @@ export function roleLabel(value: string | null | undefined): string {
   return CLUB_ROLE_LABELS[normalizeRole(value)];
 }
 
-// Admin puede "ver como" otro rol para comprobar qué ve cada uno. Solo es
+// Admin puede activar "Ver como socio" para comprobar qué ve un socio. Solo es
 // un filtro visual: el resto de cuentas siempre ven su rol real.
 export const DEMO_ROLE_COOKIE = "demo_role";
-export const DEMO_MEMBER_COOKIE = "demo_member_id";
 
 export function isClubRole(value: string | undefined): value is ClubRole {
   return !!value && (CLUB_ROLES as readonly string[]).includes(value);

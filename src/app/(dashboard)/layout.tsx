@@ -1,10 +1,9 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getDemoRole, getDemoMemberIdCookie, getSessionProfile } from "@/lib/demo-context";
+import { getDemoRole, getSessionProfile } from "@/lib/demo-context";
 import { NAV_BY_ROLE } from "@/lib/demo-role";
 import { RoleSwitcher } from "@/components/role-switcher";
-import { MemberSwitcher } from "@/components/member-switcher";
 import { BottomNav } from "@/components/bottom-nav";
 import { MobilePreviewButton } from "@/components/mobile-preview";
 import { LogOutIcon, AlertIcon } from "@/components/icons";
@@ -50,19 +49,6 @@ export default async function DashboardLayout({
   const firstName = (user.email ?? "").split("@")[0];
   const displayName = firstName.charAt(0).toUpperCase() + firstName.slice(1);
 
-  let socios: { id: string; full_name: string }[] = [];
-  let currentMemberId = "";
-  if (isRealAdmin && demoRole === "socio") {
-    const { data } = await supabase
-      .from("members")
-      .select("id, full_name")
-      .eq("club_role", "socio")
-      .eq("status", "activo")
-      .order("full_name");
-    socios = data ?? [];
-    const cookieId = await getDemoMemberIdCookie();
-    currentMemberId = socios.find((m) => m.id === cookieId)?.id ?? socios[0]?.id ?? "";
-  }
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -96,9 +82,6 @@ export default async function DashboardLayout({
           </nav>
 
           <div className="flex items-center gap-2">
-            {demoRole === "socio" && socios.length > 0 && (
-              <MemberSwitcher members={socios} current={currentMemberId} />
-            )}
             {ownMember?.avatar_url && (
               <Link href="/perfil" className="hidden sm:block" aria-label="Mi perfil">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -114,7 +97,7 @@ export default async function DashboardLayout({
             >
               <AlertIcon className="h-[18px] w-[18px]" />
             </Link>
-            {isRealAdmin && <RoleSwitcher current={demoRole} />}
+            {isRealAdmin && <RoleSwitcher viewingAsSocio={demoRole === "socio"} />}
             <form action="/auth/signout" method="post">
               <button
                 type="submit"
