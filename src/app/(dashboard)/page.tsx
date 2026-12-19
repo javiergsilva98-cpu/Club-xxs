@@ -142,12 +142,19 @@ export default async function DashboardHome() {
   // Avisos de pagos pendientes (alta fraccionada) activos desde su día de
   // aviso (15 del mes). El socio ve los suyos; un admin, los de todos.
   // Si la migración 0036 no está aplicada la consulta falla y no sale nada.
-  let pendingAlerts: { id: string; concept: string; amount: number; due_date: string; who: string | null }[] = [];
+  let pendingAlerts: {
+    id: string;
+    concept: string;
+    amount: number;
+    due_date: string;
+    who: string | null;
+    acknowledged?: boolean;
+  }[] = [];
   const todayIso = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
   if (demoRole === "admin") {
     const { data: pendingData } = await supabase
       .from("pending_payments")
-      .select("id, concept, amount, due_date, members(full_name)")
+      .select("id, concept, amount, due_date, member_acknowledged_at, members(full_name)")
       .is("paid_at", null)
       .lte("remind_from", todayIso)
       .order("due_date");
@@ -156,8 +163,16 @@ export default async function DashboardHome() {
       concept: string;
       amount: number;
       due_date: string;
+      member_acknowledged_at: string | null;
       members: { full_name: string } | null;
-    }>).map((p) => ({ id: p.id, concept: p.concept, amount: p.amount, due_date: p.due_date, who: p.members?.full_name ?? "Socio" }));
+    }>).map((p) => ({
+      id: p.id,
+      concept: p.concept,
+      amount: p.amount,
+      due_date: p.due_date,
+      who: p.members?.full_name ?? "Socio",
+      acknowledged: p.member_acknowledged_at !== null,
+    }));
   }
 
   if (demoRole === "socio") {
@@ -199,6 +214,9 @@ export default async function DashboardHome() {
       .select("id, concept, amount, due_date")
       .eq("member_id", currentId)
       .is("paid_at", null)
+      // "Ya lo he pagado" solo oculta el aviso al socio; el plazo sigue
+      // pendiente hasta que llega el ingreso o lo confirma un admin.
+      .is("member_acknowledged_at", null)
       .lte("remind_from", todayIso)
       .order("due_date");
     pendingAlerts = (pendingData ?? []).map((p) => ({ ...p, who: null }));
@@ -324,9 +342,10 @@ export default async function DashboardHome() {
                 </p>
                 <p className="text-xs text-warning/80">
                   {p.due_date < todayIso ? "Vencido el" : "Págalo antes del"} {fmtDay(p.due_date)}.
+                  {p.acknowledged && " El socio dice que ya lo ha pagado: confírmalo cuando llegue el ingreso."}
                 </p>
               </div>
-              <MarkPaidButton id={p.id} label={p.who ? "Marcar pagado" : "Ya lo he pagado"} />
+              <MarkPaidButton id={p.id} label={p.who ? "Confirmar pago" : "Ya lo he pagado"} />
             </div>
           ))}
         </div>
