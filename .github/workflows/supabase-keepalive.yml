@@ -1,0 +1,61 @@
+# Mantiene despierto el proyecto gratuito de Supabase.
+#
+# Supabase pausa los proyectos Free que no reciben actividad en 7 días.
+# Este workflow hace una consulta mínima a la base de datos cada día,
+# directamente desde GitHub (no depende de Vercel). Es la segunda capa
+# de seguridad junto al cron de Vercel (/api/cron/keepalive).
+#
+# Configuración (una sola vez), en GitHub > Settings > Secrets and
+# variables > Actions > New repository secret:
+#   SUPABASE_URL       -> https://<ref-del-proyecto>.supabase.co
+#   SUPABASE_ANON_KEY  -> la clave anon / publishable del proyecto
+# Si se cambia de proyecto Supabase, basta con actualizar esos dos secretos.
+
+name: Supabase keepalive
+
+on:
+  schedule:
+    # Todos los días a las 06:17 UTC (minuto no redondo: GitHub retrasa
+    # o salta ejecuciones programadas en las horas en punto con mucha carga).
+    - cron: "17 6 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Consulta mínima a Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Faltan los secretos SUPABASE_URL y/o SUPABASE_ANON_KEY"
+            exit 1
+          fi
+          # Se reintenta: si el proyecto acaba de despertar puede tardar.
+          for i in 1 2 3; do
+            code=$(curl -s -o /tmp/resp.txt -w '%{http_code}' \
+              -H "apikey: $SUPABASE_ANON_KEY" \
+              "${SUPABASE_URL%/}/rest/v1/members?select=id&limit=1")
+            echo "Intento $i: HTTP $code"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 20
+          done
+          echo "::error::Supabase no respondió bien (HTTP $code). ¿Está pausado o han cambiado las claves?"
+          cat /tmp/resp.txt
+          exit 1
+
+      # En repos públicos GitHub desactiva los workflows programados tras
+      # 60 días sin actividad en el repo. Volver a habilitarlo desde aquí
+      # es el método habitual para que no caduque.
+      - name: Mantener activo este workflow
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/supabase-keepalive.yml/enable" || true
