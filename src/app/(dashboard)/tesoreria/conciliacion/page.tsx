@@ -16,7 +16,7 @@ export default async function ConciliacionPage() {
 
   const supabase = await createClient();
   // select("*") para no romper si aún no se ha aplicado la migración
-  // 0030 (columna payment_method): en ese caso llega sin forma de pago.
+  // 0035 (columna payment_method): en ese caso llega sin forma de pago.
   const { data } = await supabase
     .from("treasury_movements")
     .select("*, members(full_name)")

@@ -25,13 +25,13 @@ export async function createTreasuryMovement(formData: FormData): Promise<Action
     description,
     member_id: memberId,
     // Solo se envía si se ha elegido: así el alta sigue funcionando
-    // aunque aún no se haya aplicado la migración 0030.
+    // aunque aún no se haya aplicado la migración 0035.
     ...(paymentMethod ? { payment_method: paymentMethod } : {}),
   });
 
   if (error) {
     if (paymentMethod && error.message.includes("payment_method")) {
-      return { error: "La forma de pago aún no está activada en la base de datos (falta la migración 0030). Deja \"Sin indicar\" de momento." };
+      return { error: "La forma de pago aún no está activada en la base de datos (falta la migración 0035). Deja \"Sin indicar\" de momento." };
     }
     return { error: error.message };
   }
