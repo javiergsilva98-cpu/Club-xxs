@@ -84,8 +84,8 @@ export default async function ConsumosPage() {
       ? supabase
           .from("guest_consumptions")
           .select("id, guest_name, unit_price, consumed_at, menu_items(name)")
+          .gte("consumed_at", daysAgoIso(7))
           .order("consumed_at", { ascending: false })
-          .limit(30)
       : Promise.resolve({ data: null }),
   ]);
   const guestOrders = (guestData ?? []) as unknown as Array<{
@@ -95,6 +95,11 @@ export default async function ConsumosPage() {
     consumed_at: string;
     menu_items: { name: string } | null;
   }>;
+  // Total de hoy, para cuadrarlo con el datáfono al cerrar.
+  const today = new Date().toLocaleDateString("es-ES", { timeZone: "Europe/Madrid" });
+  const guestTodayTotal = guestOrders
+    .filter((g) => new Date(g.consumed_at).toLocaleDateString("es-ES", { timeZone: "Europe/Madrid" }) === today)
+    .reduce((sum, g) => sum + Number(g.unit_price), 0);
   // No se puede pedir sin estar fichado en el local (mismo fichaje de
   // "Estoy en el local" de /fichaje) — se aplica también en el servidor
   // (markConsumption) y en la política RLS, esto es solo para no
@@ -186,10 +191,17 @@ export default async function ConsumosPage() {
         <>
           <p className="mb-2.5 mt-7 text-xs font-bold uppercase tracking-wide text-muted">Invitados sin socio (tablet)</p>
           <p className="mb-3 text-xs text-muted">
-            Pedidos de invitados que han venido solos y se han apuntado con su nombre, a precio de invitado.
+            Últimos 7 días: pedidos de invitados que han venido solos y se han apuntado con su nombre, a precio de invitado.
+            Se pagan en el momento con tarjeta en el datáfono.
+            {guestTodayTotal > 0 && (
+              <>
+                {" "}
+                Hoy: <span className="font-bold text-foreground">{guestTodayTotal.toFixed(2)} €</span>.
+              </>
+            )}
           </p>
           <HistoryTable
-            rows={guestOrders.map((g) => ({
+            rows={guestOrders.slice(0, 30).map((g) => ({
               id: g.id,
               date: g.consumed_at,
               member: g.guest_name,
@@ -224,6 +236,12 @@ export default async function ConsumosPage() {
       )}
     </div>
   );
+}
+
+function daysAgoIso(days: number) {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return d.toISOString();
 }
 
 function HistoryTable({
