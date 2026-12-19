@@ -12,6 +12,7 @@ export type PendingPayment = {
   due_date: string;
   remind_from: string;
   paid_at: string | null;
+  member_acknowledged_at?: string | null;
   members?: { full_name: string } | null;
 };
 
@@ -146,8 +147,9 @@ export function PendingPaymentsAdmin({
           {pending ? "Guardando..." : "Crear plazos"}
         </button>
         <p className="w-full text-xs text-muted">
-          Un plazo por mes, a pagar antes del día 25. El socio ve el aviso en su Panel desde el día 15 y puede
-          marcarlo como pagado.
+          Un plazo por mes, a pagar antes del día 25. El socio ve el aviso en su Panel desde el día 15; con «Ya lo
+          he pagado» solo lo oculta. El plazo cuenta como pagado cuando se concilia el ingreso del banco o lo
+          confirma un admin.
         </p>
         {error && <p className="w-full text-sm text-red-600">{error}</p>}
       </form>
@@ -159,10 +161,11 @@ export function PendingPaymentsAdmin({
               <strong>{p.members?.full_name ?? "Socio"}</strong> · {p.concept}
               <span className="block text-xs text-muted">
                 Antes del {fmtDay(p.due_date)} · aviso desde el {fmtDay(p.remind_from)}
+                {p.member_acknowledged_at && " · el socio dice que ya lo ha pagado"}
               </span>
             </span>
             <span className="font-semibold text-foreground">{eur(p.amount)}</span>
-            <MarkPaidButton id={p.id} label="Marcar pagado" />
+            <MarkPaidButton id={p.id} label="Confirmar pago" />
             <DeleteButton id={p.id} />
           </div>
         ))}

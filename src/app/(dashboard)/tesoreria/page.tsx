@@ -241,7 +241,7 @@ export default async function TesoreriaPage({
   const { data: pendingData, error: pendingError } = TREASURY_MANAGE_ROLES.includes(demoRole)
     ? await supabase
         .from("pending_payments")
-        .select("id, member_id, concept, amount, due_date, remind_from, paid_at, members(full_name)")
+        .select("*, members(full_name)")
         .order("due_date", { ascending: true })
     : { data: [], error: null };
 
