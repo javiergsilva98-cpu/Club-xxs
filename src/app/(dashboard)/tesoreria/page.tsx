@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getDemoRole, getDemoMemberIdCookie } from "@/lib/demo-context";
 import { WalletIcon, AlertIcon, CheckIcon } from "@/components/icons";
@@ -239,6 +240,7 @@ export default async function TesoreriaPage() {
           <div className="flex gap-2">
             <ExportLink href="/api/export/movimientos" label="Movimientos" />
             <ExportLink href="/api/export/saldos" label="Saldos" />
+            <ExportLink href="/api/export/pagos" label="Pagos" />
           </div>
         )}
       </div>
@@ -340,6 +342,19 @@ export default async function TesoreriaPage() {
 
       {TREASURY_MANAGE_ROLES.includes(demoRole) && (
         <>
+          <Link
+            href="/tesoreria/conciliacion"
+            className="mt-7 flex items-center justify-between rounded-[18px] border border-border bg-card p-4 text-sm font-semibold text-foreground transition-colors hover:border-accent"
+          >
+            <span>
+              Cuadrar con banco / datáfono
+              <span className="mt-0.5 block text-xs font-normal text-muted">
+                Sube el extracto en CSV y la app te dice qué cobros no cuadran.
+              </span>
+            </span>
+            <span className="text-accent">→</span>
+          </Link>
+
           <p className="mb-2.5 mt-7 text-xs font-bold uppercase tracking-wide text-muted">Registrar movimiento</p>
           <MovementForm members={members} />
 

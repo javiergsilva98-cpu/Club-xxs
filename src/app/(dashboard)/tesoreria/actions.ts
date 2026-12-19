@@ -11,6 +11,7 @@ export async function createTreasuryMovement(formData: FormData): Promise<Action
   const movementDate = (formData.get("movement_date") as string) || undefined;
   const description = (formData.get("description") as string) || null;
   const memberId = (formData.get("member_id") as string) || null;
+  const paymentMethod = (formData.get("payment_method") as string) || null;
 
   if (!movementType || !amount || amount <= 0) {
     return { error: "Indica tipo e importe válidos." };
@@ -23,9 +24,15 @@ export async function createTreasuryMovement(formData: FormData): Promise<Action
     movement_date: movementDate,
     description,
     member_id: memberId,
+    // Solo se envía si se ha elegido: así el alta sigue funcionando
+    // aunque aún no se haya aplicado la migración 0030.
+    ...(paymentMethod ? { payment_method: paymentMethod } : {}),
   });
 
   if (error) {
+    if (paymentMethod && error.message.includes("payment_method")) {
+      return { error: "La forma de pago aún no está activada en la base de datos (falta la migración 0030). Deja \"Sin indicar\" de momento." };
+    }
     return { error: error.message };
   }
 

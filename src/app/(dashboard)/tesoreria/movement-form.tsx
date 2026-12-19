@@ -12,6 +12,16 @@ const MOVEMENT_TYPES = [
   { value: "urgencia", label: "Urgencia" },
 ];
 
+// Para poder cuadrar con el datáfono/banco (ver /tesoreria/conciliacion)
+// hace falta saber cómo se cobró cada ingreso. Opcional en los gastos.
+const PAYMENT_METHODS = [
+  { value: "", label: "Sin indicar" },
+  { value: "tarjeta", label: "Tarjeta (datáfono)" },
+  { value: "efectivo", label: "Efectivo" },
+  { value: "bizum", label: "Bizum" },
+  { value: "transferencia", label: "Transferencia" },
+];
+
 export function MovementForm({ members }: { members: { id: string; full_name: string }[] }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +67,20 @@ export function MovementForm({ members }: { members: { id: string; full_name: st
           required
           className="w-24 rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-accent"
         />
+      </div>
+      <div>
+        <label className="mb-1 block text-xs text-muted">Forma de pago</label>
+        <select
+          name="payment_method"
+          defaultValue=""
+          className="rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-accent"
+        >
+          {PAYMENT_METHODS.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </select>
       </div>
       <div>
         <label className="mb-1 block text-xs text-muted">Fecha</label>

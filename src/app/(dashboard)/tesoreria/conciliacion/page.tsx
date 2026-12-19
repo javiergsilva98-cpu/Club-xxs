@@ -1,0 +1,64 @@
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { assertCanExport } from "@/lib/export-auth";
+import type { AppPayment } from "@/lib/reconciliation";
+import { ReconciliationTool } from "./reconciliation-tool";
+
+// Pantalla de conciliación: cruza los cobros registrados en la app
+// (cuotas e ingresos) con el extracto del banco/datáfono que suba
+// tesorería. Se protege con el rol real del perfil (como las
+// exportaciones), no con el selector de rol de la demo.
+export default async function ConciliacionPage() {
+  const permError = await assertCanExport();
+  if (permError) {
+    return <p className="text-sm text-muted">{permError}</p>;
+  }
+
+  const supabase = await createClient();
+  // select("*") para no romper si aún no se ha aplicado la migración
+  // 0030 (columna payment_method): en ese caso llega sin forma de pago.
+  const { data } = await supabase
+    .from("treasury_movements")
+    .select("*, members(full_name)")
+    .in("movement_type", ["cuota", "ingreso"])
+    .order("movement_date", { ascending: true });
+
+  const payments: AppPayment[] = (
+    (data ?? []) as Array<{
+      id: string;
+      movement_type: string;
+      movement_date: string;
+      amount: number;
+      description: string | null;
+      payment_method?: string | null;
+      members: { full_name: string } | null;
+    }>
+  ).map((m) => ({
+    id: m.id,
+    date: m.movement_date,
+    amount: Number(m.amount),
+    label: [m.movement_type === "cuota" ? "Cuota" : "Ingreso", m.members?.full_name, m.description]
+      .filter(Boolean)
+      .join(" · "),
+    method: m.payment_method ?? null,
+  }));
+
+  const hasMethodColumn = (data ?? []).some((m) => "payment_method" in (m as object));
+
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h1 className="text-xl font-extrabold tracking-tight text-foreground">Cuadrar con banco / datáfono</h1>
+        <Link href="/tesoreria" className="text-sm font-semibold text-accent">
+          ← Tesorería
+        </Link>
+      </div>
+      <p className="mb-5 text-sm text-muted">
+        Sube el extracto del banco o el listado de operaciones del datáfono en CSV y la app lo cruza con
+        los cobros registrados (cuotas e ingresos). El fichero no se guarda: todo se calcula en tu
+        navegador.
+      </p>
+      <ReconciliationTool payments={payments} hasMethodColumn={hasMethodColumn} />
+    </div>
+  );
+}
