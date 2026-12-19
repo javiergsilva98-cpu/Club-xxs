@@ -342,3 +342,64 @@ export function dailyTotals(app: AppPayment[], bank: BankRow[], bankOffsetDays: 
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([date, v]) => ({ date, app: v.app / 100, bank: v.bank / 100, diff: (v.bank - v.app) / 100 }));
 }
+
+// ---------------------------------------------------------------------
+// Pruebas y devoluciones
+// ---------------------------------------------------------------------
+
+// Quita parejas de un cargo y un abono del mismo importe y mismo
+// concepto base (p. ej. una prueba del datáfono de 1,20 € y su
+// devolución) separadas como mucho `maxDays` días.
+export function cancelReversals(rows: BankRow[], maxDays = 7): { kept: BankRow[]; cancelled: BankRow[] } {
+  const base = (r: BankRow) => r.concept.replace(/\s+\d{4}\b/g, "").toLowerCase();
+  const used = new Set<number>();
+  rows.forEach((a, i) => {
+    if (used.has(i) || a.amount <= 0) return;
+    const j = rows.findIndex(
+      (b, k) =>
+        !used.has(k) &&
+        k !== i &&
+        cents(b.amount) === -cents(a.amount) &&
+        base(b) === base(a) &&
+        Math.abs(dayDiff(a.date, b.date)) <= maxDays,
+    );
+    if (j !== -1) {
+      used.add(i);
+      used.add(j);
+    }
+  });
+  return { kept: rows.filter((_, i) => !used.has(i)), cancelled: rows.filter((_, i) => used.has(i)) };
+}
+
+// ---------------------------------------------------------------------
+// Registrar en la app lo que llega por el banco
+// ---------------------------------------------------------------------
+
+// Referencia que se guarda en la descripción del movimiento creado desde
+// el extracto, para no proponer dos veces el mismo apunte del banco si
+// se vuelve a subir el fichero (sobre todo cuando una cuota anual se
+// reparte en varios movimientos mensuales y ya no casa por importe).
+export function bankRef(r: BankRow): string {
+  return `[banco ${r.date} ${r.amount.toFixed(2)} ${r.concept}]`;
+}
+
+// Socio cuyo nombre comparte más palabras con el concepto del banco
+// (las transferencias traen el nombre de quien paga). Null si ninguno
+// comparte al menos dos palabras o si hay empate.
+export function suggestMember<T extends { id: string; full_name: string }>(concept: string, members: T[]): T | null {
+  const cw = words(concept);
+  let best: T | null = null;
+  let bestScore = 0;
+  let tie = false;
+  for (const m of members) {
+    const score = nameScore(words(m.full_name), cw);
+    if (score > bestScore) {
+      best = m;
+      bestScore = score;
+      tie = false;
+    } else if (score === bestScore && score > 0) {
+      tie = true;
+    }
+  }
+  return bestScore >= 2 && !tie ? best : null;
+}

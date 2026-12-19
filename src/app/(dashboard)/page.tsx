@@ -5,6 +5,8 @@ import { NAV_BY_ROLE, ADMIN_TOOLS } from "@/lib/demo-role";
 import { FEATURES } from "@/lib/features";
 import { closeExpiredVotes } from "./votaciones/actions";
 import { IncomingTransferBanner } from "./fichaje/incoming-transfer-banner";
+import { MarkPaidButton } from "./tesoreria/pending-payments";
+import { fmtDay } from "@/lib/format-day";
 import {
   UsersIcon,
   CupIcon,
@@ -137,6 +139,26 @@ export default async function DashboardHome() {
   let activityTitle = "Actividad reciente";
   let activity: ActivityRow[] = [];
   let cuotaPending = false;
+  // Avisos de pagos pendientes (alta fraccionada) activos desde su día de
+  // aviso (15 del mes). El socio ve los suyos; un admin, los de todos.
+  // Si la migración 0036 no está aplicada la consulta falla y no sale nada.
+  let pendingAlerts: { id: string; concept: string; amount: number; due_date: string; who: string | null }[] = [];
+  const todayIso = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
+  if (demoRole === "admin") {
+    const { data: pendingData } = await supabase
+      .from("pending_payments")
+      .select("id, concept, amount, due_date, members(full_name)")
+      .is("paid_at", null)
+      .lte("remind_from", todayIso)
+      .order("due_date");
+    pendingAlerts = ((pendingData ?? []) as unknown as Array<{
+      id: string;
+      concept: string;
+      amount: number;
+      due_date: string;
+      members: { full_name: string } | null;
+    }>).map((p) => ({ id: p.id, concept: p.concept, amount: p.amount, due_date: p.due_date, who: p.members?.full_name ?? "Socio" }));
+  }
 
   if (demoRole === "socio") {
     const { data: membersData } = await supabase
@@ -171,6 +193,15 @@ export default async function DashboardHome() {
     const balance = paid - consumed;
 
     cuotaPending = !paidThisMonth;
+
+    const { data: pendingData } = await supabase
+      .from("pending_payments")
+      .select("id, concept, amount, due_date")
+      .eq("member_id", currentId)
+      .is("paid_at", null)
+      .lte("remind_from", todayIso)
+      .order("due_date");
+    pendingAlerts = (pendingData ?? []).map((p) => ({ ...p, who: null }));
     heroLabel = "Tu saldo";
     heroValue = eur(balance);
     heroBadge = paidThisMonth ? "Cuota al día" : "Cuota pendiente";
@@ -274,6 +305,31 @@ export default async function DashboardHome() {
 
       {showIncomingTransfer && incomingTransferData && (
         <IncomingTransferBanner transferId={incomingTransferData.id} fromName={incomingTransferData.from_member_name} />
+      )}
+
+      {pendingAlerts.length > 0 && (
+        <div className="mb-4 flex flex-col gap-2">
+          {pendingAlerts.map((p) => (
+            <div
+              key={p.id}
+              className="flex flex-wrap items-center gap-3 rounded-[18px] border border-warning/30 bg-warning-soft p-3.5"
+            >
+              <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-warning/15">
+                <AlertIcon className="h-[18px] w-[18px] text-warning" />
+              </div>
+              <div className="min-w-40 flex-1">
+                <p className="text-sm font-bold text-warning">
+                  {p.who ? `${p.who}: ` : ""}
+                  {p.concept}: {Number(p.amount).toFixed(2)} €
+                </p>
+                <p className="text-xs text-warning/80">
+                  {p.due_date < todayIso ? "Vencido el" : "Págalo antes del"} {fmtDay(p.due_date)}.
+                </p>
+              </div>
+              <MarkPaidButton id={p.id} label={p.who ? "Marcar pagado" : "Ya lo he pagado"} />
+            </div>
+          ))}
+        </div>
       )}
 
       {cuotaPending && (

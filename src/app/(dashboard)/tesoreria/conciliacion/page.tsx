@@ -17,11 +17,14 @@ export default async function ConciliacionPage() {
   const supabase = await createClient();
   // select("*") para no romper si aún no se ha aplicado la migración
   // 0035 (columna payment_method): en ese caso llega sin forma de pago.
-  const { data } = await supabase
-    .from("treasury_movements")
-    .select("*, members(full_name)")
-    .in("movement_type", ["cuota", "ingreso"])
-    .order("movement_date", { ascending: true });
+  const [{ data }, { data: membersData }] = await Promise.all([
+    supabase
+      .from("treasury_movements")
+      .select("*, members(full_name)")
+      .in("movement_type", ["cuota", "ingreso"])
+      .order("movement_date", { ascending: true }),
+    supabase.from("members").select("id, full_name").order("full_name"),
+  ]);
 
   const payments: AppPayment[] = (
     (data ?? []) as Array<{
@@ -43,6 +46,12 @@ export default async function ConciliacionPage() {
     method: m.payment_method ?? null,
   }));
 
+  // Apuntes del banco que ya se registraron desde esta pantalla (llevan
+  // la referencia "[banco …]" en la descripción): no se vuelven a proponer.
+  const importedRefs = (data ?? [])
+    .map((m) => (m as { description: string | null }).description ?? "")
+    .flatMap((d) => d.match(/\[banco [^\]]*\]/g) ?? []);
+
   const hasMethodColumn = (data ?? []).some((m) => "payment_method" in (m as object));
 
   return (
@@ -58,7 +67,12 @@ export default async function ConciliacionPage() {
         los cobros registrados (cuotas e ingresos). El fichero no se guarda: todo se calcula en tu
         navegador.
       </p>
-      <ReconciliationTool payments={payments} hasMethodColumn={hasMethodColumn} />
+      <ReconciliationTool
+        payments={payments}
+        hasMethodColumn={hasMethodColumn}
+        members={(membersData ?? []) as { id: string; full_name: string }[]}
+        importedRefs={importedRefs}
+      />
     </div>
   );
 }

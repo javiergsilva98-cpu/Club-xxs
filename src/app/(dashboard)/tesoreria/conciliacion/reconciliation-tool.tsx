@@ -1,10 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { importBankPayments, type BankImportItem } from "./actions";
 import { toCsv } from "@/lib/csv";
 import {
   type AppPayment,
+  type BankRow,
   type ColumnGuess,
+  bankRef,
+  cancelReversals,
+  suggestMember,
   dailyTotals,
   guessColumns,
   guessHeaderRow,
@@ -45,10 +51,15 @@ function download(filename: string, csv: string) {
 export function ReconciliationTool({
   payments,
   hasMethodColumn,
+  members,
+  importedRefs,
 }: {
   payments: AppPayment[];
   hasMethodColumn: boolean;
+  members: Member[];
+  importedRefs: string[];
 }) {
+  const [ignoreReversals, setIgnoreReversals] = useState(true);
   const [fileName, setFileName] = useState<string | null>(null);
   const [rawRows, setRawRows] = useState<string[][]>([]);
   const [headerRow, setHeaderRow] = useState(0);
@@ -121,7 +132,7 @@ export function ReconciliationTool({
       .replace(/[\u0300-\u036f]/g, "");
   const inc = norm(include.trim());
   const exc = norm(exclude.trim());
-  const bankRows = parsed.rows.filter(
+  const filteredBank = parsed.rows.filter(
     (r) =>
       inRange(r.date) &&
       (!onlyPositive || r.amount > 0) &&
@@ -147,8 +158,18 @@ export function ReconciliationTool({
     setOnlyPositive(true);
     setMethod("todas");
   }
+  // Apuntes del banco ya registrados en la app desde esta pantalla: se
+  // apartan, junto con los movimientos que se crearon a partir de ellos.
+  const importedSet = new Set(importedRefs);
+  const alreadyImported = filteredBank.filter((r) => importedSet.has(bankRef(r)));
+  const alreadyRefs = alreadyImported.map(bankRef);
+  const { kept: bankRows, cancelled } = ignoreReversals
+    ? cancelReversals(filteredBank.filter((r) => !importedSet.has(bankRef(r))))
+    : { kept: filteredBank.filter((r) => !importedSet.has(bankRef(r))), cancelled: [] as BankRow[] };
+
   const appRows = payments.filter(
     (p) =>
+      !alreadyRefs.some((ref) => p.label.includes(ref)) &&
       inRange(p.date) &&
       (method === "todas" || (method === "sin" ? p.method === null : p.method === method)),
   );
@@ -380,6 +401,10 @@ export function ReconciliationTool({
               <input className={`mt-1 block w-36 ${inputClass}`} value={exclude} onChange={(e) => setExclude(e.target.value)} />
             </label>
             <label className="flex items-center gap-2 pb-2 text-sm text-foreground">
+              <input type="checkbox" checked={ignoreReversals} onChange={(e) => setIgnoreReversals(e.target.checked)} />
+              Ignorar pruebas y devoluciones
+            </label>
+            <label className="flex items-center gap-2 pb-2 text-sm text-foreground">
               <input type="checkbox" checked={onlyPositive} onChange={(e) => setOnlyPositive(e.target.checked)} />
               Solo entradas de dinero
             </label>
@@ -404,6 +429,16 @@ export function ReconciliationTool({
               warn={Math.round((bankTotal - appTotal) * 100) !== 0}
             />
           </div>
+
+          {(cancelled.length > 0 || alreadyImported.length > 0) && (
+            <p className="text-xs text-muted">
+              {cancelled.length > 0 &&
+                `Apartados ${cancelled.length} apuntes que se anulan entre sí (cargo y devolución del mismo importe): ${cancelled
+                  .map((r) => `${fmtDate(r.date)} ${eur(r.amount)}`)
+                  .join(", ")}. `}
+              {alreadyImported.length > 0 && `${alreadyImported.length} apuntes de este extracto ya se registraron en la app desde aquí.`}
+            </p>
+          )}
 
           <div className="flex justify-end">
             <button
@@ -434,6 +469,11 @@ export function ReconciliationTool({
                 headers={["Fila", "Fecha", "Concepto", "Importe"]}
                 rows={oneToOne.onlyBank.map((r) => [String(r.index), fmtDate(r.date), r.concept, eur(r.amount)])}
               />
+              <BankImport
+                key={oneToOne.onlyBank.map(bankRef).join("|")}
+                rows={oneToOne.onlyBank.filter((r) => r.amount > 0 && !/comercia/i.test(r.concept))}
+                members={members}
+              />
               <Table
                 title={`Cuadran (${oneToOne.matches.length})`}
                 hint="Mismo importe y fecha dentro del margen. «Nombre» indica que el nombre del socio aparece en el concepto del banco; si no, revisa que sea el pago correcto."
@@ -460,6 +500,142 @@ export function ReconciliationTool({
         </>
       )}
     </div>
+  );
+}
+
+type Member = { id: string; full_name: string };
+type Kind = BankImportItem["kind"] | "nada";
+type Draft = { kind: Kind; memberId: string; months: number };
+
+// Propuesta para registrar en la app lo que ha llegado por el banco y no
+// está apuntado. Tesorería revisa cada línea (socio, tipo y meses) y
+// confirma; nada se guarda hasta pulsar el botón.
+function BankImport({ rows, members }: { rows: BankRow[]; members: Member[] }) {
+  const router = useRouter();
+  const [fee, setFee] = useState(25);
+  const [pending, setPending] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Draft[]>(() =>
+    rows.map((r) => {
+      const member = suggestMember(r.concept, members);
+      const months = r.amount / 25;
+      const isCuota = member !== null && Number.isInteger(months) && months >= 1 && months <= 12;
+      return { kind: isCuota ? "cuota" : "alta", memberId: member?.id ?? "", months: isCuota ? months : 1 };
+    }),
+  );
+
+  if (rows.length === 0) return null;
+
+  const update = (i: number, patch: Partial<Draft>) =>
+    setDrafts((d) => d.map((x, k) => (k === i ? { ...x, ...patch } : x)));
+
+  const selected = drafts.map((d, i) => ({ d, r: rows[i] })).filter(({ d }) => d.kind !== "nada");
+  const missingMember = selected.some(({ d }) => d.kind !== "alta" && !d.memberId);
+
+  async function submit() {
+    setPending(true);
+    setMessage(null);
+    const items: BankImportItem[] = selected.map(({ d, r }) => ({
+      kind: d.kind as BankImportItem["kind"],
+      memberId: d.memberId || null,
+      amount: r.amount,
+      date: r.date,
+      months: d.months,
+      label: r.concept,
+      ref: bankRef(r),
+    }));
+    const result = await importBankPayments(items);
+    setPending(false);
+    if (result.error) {
+      setMessage(result.error);
+      return;
+    }
+    setMessage(`Registrados ${result.created} movimientos.`);
+    router.refresh();
+  }
+
+  return (
+    <section className="rounded-[18px] border border-accent bg-card p-4">
+      <p className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">Registrar en la app</p>
+      <p className="mb-3 text-xs text-muted">
+        Revisa cada línea y pulsa el botón para apuntarlas en Tesorería. Una cuota de varios meses se reparte en
+        una cuota por mes. Un alta se guarda como ingreso del club (no da saldo para consumiciones).
+      </p>
+      <label className="mb-3 block text-xs text-muted">
+        Cuota mensual (€)
+        <input
+          type="number"
+          min={1}
+          step="0.01"
+          className={`mt-1 block w-24 ${inputClass}`}
+          value={fee}
+          onChange={(e) => {
+            const f = Number(e.target.value) || 0;
+            setFee(f);
+            setDrafts((d) =>
+              d.map((x, i) =>
+                x.kind === "cuota" && f > 0 && Number.isInteger(rows[i].amount / f)
+                  ? { ...x, months: rows[i].amount / f }
+                  : x,
+              ),
+            );
+          }}
+        />
+      </label>
+      <div className="flex flex-col gap-2">
+        {rows.map((r, i) => {
+          const d = drafts[i];
+          return (
+            <div key={i} className="flex flex-wrap items-center gap-2 border-b border-border pb-2 last:border-0">
+              <span className="w-24 text-sm text-foreground">{fmtDate(r.date)}</span>
+              <span className="min-w-40 flex-1 text-sm text-foreground">{r.concept}</span>
+              <span className="w-24 text-right text-sm font-semibold text-foreground">{eur(r.amount)}</span>
+              <select className={inputClass} value={d.kind} onChange={(e) => update(i, { kind: e.target.value as Kind })}>
+                <option value="cuota">Cuota</option>
+                <option value="alta">Alta</option>
+                <option value="saldo">Saldo consumiciones</option>
+                <option value="nada">No registrar</option>
+              </select>
+              {d.kind !== "nada" && d.kind !== "alta" && (
+                <select className={inputClass} value={d.memberId} onChange={(e) => update(i, { memberId: e.target.value })}>
+                  <option value="">Elige socio…</option>
+                  {members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.full_name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {d.kind === "cuota" && (
+                <label className="flex items-center gap-1 text-xs text-muted">
+                  <input
+                    type="number"
+                    min={1}
+                    max={24}
+                    className={`w-16 ${inputClass}`}
+                    value={d.months}
+                    onChange={(e) => update(i, { months: Math.max(1, Math.floor(Number(e.target.value) || 1)) })}
+                  />
+                  meses
+                </label>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          disabled={pending || selected.length === 0 || missingMember}
+          onClick={submit}
+          className="rounded-xl bg-accent px-4 py-2.5 text-sm font-semibold text-accent-foreground hover:opacity-90 disabled:opacity-50"
+        >
+          {pending ? "Guardando..." : `Registrar ${selected.length} en Tesorería`}
+        </button>
+        {missingMember && <span className="text-xs text-warning">Falta elegir el socio en alguna cuota o ingreso.</span>}
+        {message && <span className="text-sm text-foreground">{message}</span>}
+      </div>
+    </section>
   );
 }
 

@@ -5,6 +5,7 @@ import { WalletIcon, AlertIcon, CheckIcon } from "@/components/icons";
 import { ExportLink } from "@/components/export-link";
 import { MovementForm } from "./movement-form";
 import { ClubSettingsForm } from "./club-settings-form";
+import { PendingPaymentsAdmin, type PendingPayment } from "./pending-payments";
 import { MONEY_EDIT_ROLES as TREASURY_MANAGE_ROLES, MONEY_VIEW_ROLES } from "@/lib/permissions";
 
 const INGRESO_TYPES = ["cuota", "ingreso"];
@@ -235,6 +236,15 @@ export default async function TesoreriaPage({
     );
   }
 
+  // Pagos pendientes (alta fraccionada). Si la migración 0036 aún no se
+  // ha aplicado la consulta falla y se muestra un aviso en su lugar.
+  const { data: pendingData, error: pendingError } = TREASURY_MANAGE_ROLES.includes(demoRole)
+    ? await supabase
+        .from("pending_payments")
+        .select("id, member_id, concept, amount, due_date, remind_from, paid_at, members(full_name)")
+        .order("due_date", { ascending: true })
+    : { data: [], error: null };
+
   return (
     <div>
       <div className="mb-5 flex items-center justify-between">
@@ -360,6 +370,15 @@ export default async function TesoreriaPage({
             </span>
             <span className="text-accent">→</span>
           </Link>
+
+          <p className="mb-2.5 mt-7 text-xs font-bold uppercase tracking-wide text-muted">
+            Pagos pendientes (alta fraccionada)
+          </p>
+          <PendingPaymentsAdmin
+            members={members}
+            payments={(pendingData ?? []) as unknown as PendingPayment[]}
+            tableMissing={pendingError !== null}
+          />
 
           <p className="mb-2.5 mt-7 text-xs font-bold uppercase tracking-wide text-muted">Registrar movimiento</p>
           <MovementForm members={members} />
